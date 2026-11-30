@@ -6,8 +6,9 @@ Driver and application examples for the Allwinner suniv family
 (F1C100s / F1C200s).
 
 This repository contains example sources, configuration, documentation and
-measured test records only. Build from the west workspace with `env.sh`
-sourced; it exports `ZEPHYR_EXTRA_MODULES` for the adapter module.
+measured test records only. Build from the west workspace with
+`meta/env.sh` sourced; it exports `ZEPHYR_EXTRA_MODULES` for the adapter
+module.
 
 ## Layout
 

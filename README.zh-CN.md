@@ -5,7 +5,7 @@
 Allwinner suniv 系列（F1C100s / F1C200s）的驱动示例和应用示例。
 
 本仓库只包含示例源码、配置、说明和实测记录。构建前先在工作区
-`source env.sh`，它会导出适配模块需要的 `ZEPHYR_EXTRA_MODULES`。
+`source meta/env.sh`，它会导出适配模块需要的 `ZEPHYR_EXTRA_MODULES`。
 
 ## 目录
 
