@@ -20,12 +20,11 @@ suniv PIO GPIO smoke test：PA–PF 六个 bank 的 GPIO API、GPIO shell 和 PE
 
 ## 测试
 
-构建并烧录：
+构建：
 
 ```sh
 cd zephyr-suniv-examples
 west build -p always -b mangopi_r3/f1c200s -d build/gpio samples/drivers/gpio
-../meta/tools/suniv/flash_image.sh build/gpio
 ```
 
 PE0 在 P3 排针上，未连接板上外设，适合做 GPIO smoke test。
