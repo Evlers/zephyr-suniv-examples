@@ -1,0 +1,12 @@
+# Build output and raw serial captures. Test transcripts are kept in the
+# example READMEs.
+/build/
+*.raw
+*.log
+*.orig
+*.rej
+.DS_Store
+*.swp
+*~
+__pycache__/
+*.py[cod]
