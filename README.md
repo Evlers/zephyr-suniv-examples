@@ -17,6 +17,7 @@ zephyr-suniv-examples/
     │   ├── spi_nor/                # SPI NOR + flash/spi_id
     │   ├── dma/                    # NDMA/DDMA copies, block lists, SG
     │   ├── gpio/                   # PA-PF GPIO, PE0 interrupt self-test
+    │   ├── mmc/                    # SD/MMC card read/write test
     │   └── counter/                # timer1/timer2 counter
     └── applications/
         ├── minimal/                # minimal console, shell, reboot
@@ -30,6 +31,7 @@ zephyr-suniv-examples/
 | `samples/drivers/spi_nor` | SPI NOR, `jedec,spi-nor`, SFDP, `flash`/`spi_id` shell |
 | `samples/drivers/dma` | NDMA/DDMA M2M, block lists, auto-split, `dma_copy`/`dma_sg` |
 | `samples/drivers/gpio` | PA-PF GPIO, output/input/pull, PE0 edge IRQ |
+| `samples/drivers/mmc` | SD/MMC init, multi-block/stress reads, write/restore |
 | `samples/drivers/counter` | timer1 read-only counter, timer2 alarm/periodic |
 | `samples/applications/minimal` | UART console, tick, INTC, MMU/cache, shell, reboot |
 | `samples/applications/littlefs` | LittleFS mount, read/write, persistence |
