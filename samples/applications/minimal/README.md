@@ -24,11 +24,12 @@ tick
 help
 kernel version
 device list
-kernel reboot cold
+fel
 ```
 
-`kernel reboot cold` 会经 suniv 看门狗复位；SPI NOR 的 `0x0` 启动区为空时，
-BROM 自动回到 FEL。
+`kernel reboot cold` 会经 suniv 看门狗复位；如果 SPI NOR 的 `0x0` 有
+bootloader 和有效镜像，复位会再次启动该镜像。要回到 FEL，用应用 shell 的
+`fel`（写 boot mailbox），或者保持 `0x0` 启动区为空。
 
 ## 实测结果（2026-11-27）
 
@@ -36,7 +37,7 @@ BROM 自动回到 FEL。
 - UART 控制台、timer0 tick、suniv INTC、MMU + I/D cache 正常；
 - shell 为中断驱动（UART1 IRQ 2），`help`、`kernel version`、`device list` 正常；
 - `device list` 只有 `serial@1c25400 (READY)`，没有 spi/flash（驱动按 app 关闭）；
-- `kernel reboot cold` → FEL 闭环验证通过。
+- `fel` → FEL 闭环验证通过。
 
 ### DT 驱动接入回归（2026-11-27）
 
@@ -63,6 +64,9 @@ channel@1 (READY) → timer1
 ```
 
 ## 串口记录
+
+以下记录采集于 FEL-only 流程；如果 Flash `0x0` 已有 bootloader，回 FEL 使用
+应用 shell 的 `fel`。
 
 <details>
 <summary>serial-dt.txt</summary>

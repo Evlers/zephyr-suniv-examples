@@ -10,13 +10,12 @@ SPI NOR 的 `partitions`：
 
 | 区域 | 用途 |
 | --- | --- |
-| `0x000000`–`0x0fffff` | 保留空白；BROM 找不到启动镜像 → 复位进 FEL |
-| `0x100000`–`0xffffff` | `storage_partition`（15 MiB），LittleFS |
+| `0x000000`–`0x00ffff` | bootloader |
+| `0x100000`–`0x8fffff` | application image |
+| `0x900000`–`0xffffff` | `storage_partition`（7 MiB），LittleFS |
 
-这块区域在原有板级布局里是 bootloader 之后的 application +
-filesystem 分区。现在只走 FEL、不加载外部 bootloader，所以 15 MiB 全部
-给 LittleFS；若以后恢复 bootloader，需要重新分区，不能让 application 与文件
-系统重叠。
+`storage_partition` 位于 application 之后。这个示例只使用 storage；如果应用
+镜像由 bootloader 从 `0x100000` 加载，不能与 `0x900000` 之后的文件系统重叠。
 
 ## 测试方法
 
@@ -46,9 +45,9 @@ fs read /lfs/hello 32
 
 ### 持久化测试
 
-1. `kernel reboot cold`→ FEL；
-2. 重新刷入；
-3. `fs mount littlefs /lfs`、`fs ls /lfs`、`fs cat /lfs/test`。
+1. `kernel reboot cold`；Flash 中有有效 bootloader/镜像时会重新启动应用；
+2. 需要回 FEL 时用应用 shell 的 `fel`；
+3. 重新挂载并读取文件。FEL-only 流程则在回 FEL 后重新刷入。
 
 ## 实测结果（2026-11-27）
 
@@ -128,6 +127,9 @@ CONFIG_FS_LITTLEFS_CACHE_SIZE=256
 不必改。已有卷可以直接继续挂载，性能对比前建议先清空测试文件。
 
 ## 串口记录
+
+以下记录采集于 FEL-only 流程；如果 Flash `0x0` 已有 bootloader，回 FEL 使用
+应用 shell 的 `fel`。
 
 <details>
 <summary>serial-test.txt</summary>
