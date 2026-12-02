@@ -1,0 +1,18 @@
+/*
+ * The USB controller and PHY nodes live in the suniv SoC devicetree with
+ * status = "disabled". The sample enables them and binds the CDC ACM UART
+ * class to the controller.
+ */
+
+&usb_phy {
+	status = "okay";
+};
+
+zephyr_udc0: &usb_otg {
+	status = "okay";
+
+	cdc_acm_uart0: cdc-acm-uart0 {
+		compatible = "zephyr,cdc-acm-uart";
+		label = "MangoPi R3 CDC ACM";
+	};
+};

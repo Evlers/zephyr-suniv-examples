@@ -1,0 +1,27 @@
+/*
+ * The USB controller and PHY nodes live in the suniv SoC devicetree with
+ * status = "disabled". The sample enables them and declares a vendor-defined
+ * HID device: one 64-byte input report, one 64-byte output report over the
+ * interrupt OUT pipe, and one 64-byte feature report over the control pipe.
+ * No report IDs are used, so every report length is exactly 64 bytes.
+ */
+
+&usb_phy {
+	status = "okay";
+};
+
+zephyr_udc0: &usb_otg {
+	status = "okay";
+};
+
+/ {
+	hid_dev_0: hid_dev_0 {
+		compatible = "zephyr,hid-device";
+		label = "MangoPi R3 HID Test";
+		protocol-code = "none";
+		in-report-size = <64>;
+		in-polling-period-us = <1000>;
+		out-report-size = <64>;
+		out-polling-period-us = <1000>;
+	};
+};

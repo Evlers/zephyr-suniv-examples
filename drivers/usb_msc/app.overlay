@@ -1,0 +1,25 @@
+/*
+ * The USB controller and PHY nodes live in the suniv SoC devicetree with
+ * status = "disabled". The sample enables them and declares the dedicated
+ * RAM disk that backs the mass storage logical unit.
+ *
+ * sector-size * sector-count = 512 * 8192 = 4 MiB. The buffer lives in .bss;
+ * nothing is written to the TF card, SPI NOR or any other persistent media.
+ */
+
+&usb_phy {
+	status = "okay";
+};
+
+zephyr_udc0: &usb_otg {
+	status = "okay";
+};
+
+/ {
+	ramdisk0: ramdisk0 {
+		compatible = "zephyr,ram-disk";
+		disk-name = "RAM";
+		sector-size = <512>;
+		sector-count = <8192>;
+	};
+};

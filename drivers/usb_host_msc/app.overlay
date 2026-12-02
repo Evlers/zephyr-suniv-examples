@@ -1,0 +1,18 @@
+/*
+ * Reuse the suniv MUSB controller node with the host-mode driver. The UDC
+ * driver must be disabled in Kconfig; the two roles share the controller and
+ * the PHY.
+ *
+ * The MangoPi R3 wires J2 VBUS directly to VCCIN and leaves the ID pin
+ * unconnected, so the PHY forces the A-device role and the board's 5 V input
+ * rail powers the U disk. Power the board from J3 (console USB) or a 5 V
+ * input while a drive is attached to J2.
+ */
+
+&usb_phy {
+	status = "okay";
+};
+
+zephyr_uhc0: &usb_otg {
+	status = "okay";
+};
