@@ -1,4 +1,8 @@
 /*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * TWI0 / NS2009 test application.
  *
  * The MangoPi R3 schematic places an NS2009 4-wire resistive touch

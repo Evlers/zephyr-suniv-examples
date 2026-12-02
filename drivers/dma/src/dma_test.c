@@ -1,4 +1,8 @@
 /*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * suniv DMA memory-to-memory smoke test.
  *
  * Exercises single-block copies, a block larger than the NDMA 128 KiB limit

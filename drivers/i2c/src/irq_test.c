@@ -1,4 +1,8 @@
 /*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * TWI0 interrupt-engine and asynchronous API regression commands.
  *
  * Every transfer uses the NS2009 at 0x48. The ADC commands are read-only and

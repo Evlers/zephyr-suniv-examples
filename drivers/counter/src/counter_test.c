@@ -1,4 +1,8 @@
 /*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * suniv timer1/timer2 counter test.
  *
  * timer1 is read-only and backs the system clocksource; timer2 is a

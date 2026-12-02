@@ -1,4 +1,8 @@
 /*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * Bring-up diagnostic: read the SPI NOR JEDEC ID through the raw SPI API,
  * bypassing the flash driver, to separate SPI controller problems from
  * spi_nor/SFDP problems.

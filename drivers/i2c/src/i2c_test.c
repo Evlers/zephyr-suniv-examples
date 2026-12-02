@@ -1,4 +1,8 @@
 /*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * Address-targeted NS2009 tests on the MangoPi R3 TWI0 bus.
  *
  * NS2009 protocol:
