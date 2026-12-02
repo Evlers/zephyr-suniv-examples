@@ -12,29 +12,30 @@ measured test records only.
 
 ```text
 zephyr-suniv-examples/
-└── samples/
-    ├── drivers/
-    │   ├── spi_nor/                # SPI NOR + flash/spi_id
-    │   ├── dma/                    # NDMA/DDMA copies, block lists, SG
-    │   ├── gpio/                   # PA-PF GPIO, PE0 interrupt self-test
-    │   ├── mmc/                    # SD/MMC card read/write test
-    │   └── counter/                # timer1/timer2 counter
-    └── applications/
-        ├── minimal/                # minimal console, shell, reboot
-        └── littlefs/               # LittleFS on SPI NOR
+├── drivers/
+│   ├── spi_nor/                # SPI NOR + flash/spi_id
+│   ├── dma/                    # NDMA/DDMA copies, block lists, SG
+│   ├── gpio/                   # PA-PF GPIO, PE0 interrupt self-test
+│   ├── mmc/                    # SD/MMC card read/write test
+│   ├── i2c/                    # TWI0 NS2009 IRQ/async test
+│   └── counter/                # timer1/timer2 counter
+└── applications/
+    ├── minimal/                # minimal console, shell, reboot
+    └── littlefs/               # LittleFS on SPI NOR
 ```
 
 ## Examples
 
 | Path | Contents |
 | --- | --- |
-| `samples/drivers/spi_nor` | SPI NOR, `jedec,spi-nor`, SFDP, `flash`/`spi_id` shell |
-| `samples/drivers/dma` | NDMA/DDMA M2M, block lists, auto-split, `dma_copy`/`dma_sg` |
-| `samples/drivers/gpio` | PA-PF GPIO, output/input/pull, PE0 edge IRQ |
-| `samples/drivers/mmc` | SD/MMC init, multi-block/stress reads, write/restore |
-| `samples/drivers/counter` | timer1 read-only counter, timer2 alarm/periodic |
-| `samples/applications/minimal` | UART console, tick, INTC, MMU/cache, shell, reboot |
-| `samples/applications/littlefs` | LittleFS mount, read/write, persistence |
+| `drivers/spi_nor` | SPI NOR, `jedec,spi-nor`, SFDP, `flash`/`spi_id` shell |
+| `drivers/dma` | NDMA/DDMA M2M, block lists, auto-split, `dma_copy`/`dma_sg` |
+| `drivers/gpio` | PA-PF GPIO, output/input/pull, PE0 edge IRQ |
+| `drivers/mmc` | SD/MMC init, multi-block/stress reads, write/restore |
+| `drivers/i2c` | TWI0 IRQ + async callback, NS2009 reads, repeated START, NACK and recovery |
+| `drivers/counter` | timer1 read-only counter, timer2 alarm/periodic |
+| `applications/minimal` | UART console, tick, INTC, MMU/cache, shell, reboot |
+| `applications/littlefs` | LittleFS mount, read/write, persistence |
 
 ## Record conventions
 

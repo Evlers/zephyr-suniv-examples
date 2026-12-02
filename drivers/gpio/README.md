@@ -24,7 +24,7 @@ suniv PIO GPIO smoke test：PA–PF 六个 bank 的 GPIO API、GPIO shell 和 PE
 
 ```sh
 cd zephyr-suniv-examples
-west build -b mangopi_r3 -d build/gpio samples/drivers/gpio
+west build -b mangopi_r3 -d build/gpio drivers/gpio
 ```
 
 PE0 在 P3 排针上，未连接板上外设，适合做 GPIO smoke test。

@@ -86,7 +86,7 @@ fs statvfs /lfs        → bsize 16, frsize 65536, blocks 240, bfree 238
 
 ### SPI RX/TX DMA 回归（2026-11-28）
 
-`samples/applications/littlefs/prj.conf` 打开 `CONFIG_DMA=y` + `CONFIG_SPI_SUNIV_DMA=y`
+`applications/littlefs/prj.conf` 打开 `CONFIG_DMA=y` + `CONFIG_SPI_SUNIV_DMA=y`
 后，LittleFS 的 SPI NOR 读取（RX ≥ 64 B）走 RX DMA；写入的 LittleFS
 prog 单元是 16 B，低于 SPI DMA 的 64 B 阈值，因此走 TX-only PIO。
 完整记录见下方[串口记录](#串口记录)：

@@ -78,7 +78,7 @@ stats list
 ## 验证状态（2026-12-01）
 
 - **编译通过**：`west build -p always -b mangopi_r3/f1c200s -d build/i2c-irq
-  samples/drivers/i2c` 无 warning；配置包含 `CONFIG_I2C_CALLBACK=y`、
+  drivers/i2c` 无 warning；配置包含 `CONFIG_I2C_CALLBACK=y`、
   `CONFIG_I2C_STATS=y`、`CONFIG_STATS=y`、`CONFIG_STATS_SHELL=y`；ELF 中
   已分配 I2C device state 和统计状态；
 - **上板通过**：FEL RAM 启动，SPI NOR 未写。完整串口记录见下方折叠块。

@@ -19,7 +19,7 @@ suniv SDC0 SD/MMC 卡测试：初始化、基本读写、大块传输和稳定�
 
 ```sh
 cd zephyr-suniv-examples
-west build -b mangopi_r3 -d build/mmc samples/drivers/mmc
+west build -b mangopi_r3 -d build/mmc drivers/mmc
 ```
 
 启动后会自动执行一次 `mmc_test`，也可以从 shell 重新执行：
