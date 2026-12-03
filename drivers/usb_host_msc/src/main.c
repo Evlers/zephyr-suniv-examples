@@ -41,6 +41,8 @@ static int ensure_mounted(void)
 	}
 
 	if (!usbh_msc_ready()) {
+		/* The drive was removed; drop the stale FAT geometry. */
+		fat.mounted = false;
 		return -ENODEV;
 	}
 

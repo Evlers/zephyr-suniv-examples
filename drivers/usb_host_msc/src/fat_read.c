@@ -481,7 +481,8 @@ int fat_mount(struct fat_fs *fs)
 	LOG_INF("FAT%u: partition LBA %u, %u clusters of %u bytes, %u MiB",
 		fs->type, fs->part_lba, fs->total_clusters,
 		(uint32_t)fs->spc * FAT_SECTOR_SIZE,
-		(total_sectors / 2048U) * (FAT_SECTOR_SIZE / 1024U));
+		(uint32_t)(((uint64_t)total_sectors * FAT_SECTOR_SIZE) /
+			   (1024U * 1024U)));
 
 	return 0;
 }

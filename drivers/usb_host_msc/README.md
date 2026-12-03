@@ -6,10 +6,12 @@ J2 上的 USB Mass Storage 设备；示例自带一个精简的 BOT/SCSI
 （TEST UNIT READY / INQUIRY / READ CAPACITY(10) / READ(10)）host class
 和只读 FAT16/FAT32 解析器。
 
-> 状态（2026-12-02）：驱动、class、示例和 `build/usb-host` 构建已完成；
-> 控制器 Host 模式已在板上进入成功（ISCR=0x5202bc00、DEVCTL=0x19，
-> BDEVICE 清零、SESSION 置位），无 U 盘时 shell 正常。**真实 U 盘枚举、
-> BOT 传输和 FAT 读取尚未上板验证**，计划由用户在 2026-12-03 接 U 盘实测。
+> 状态（2026-12-03）：已在 Lichee Nano（F1C100s）上完成实机验证：
+> SanDisk 128 GB USB 3.2 Gen1 U 盘以 High-Speed 枚举，BOT/SCSI
+> INQUIRY、READ CAPACITY、READ(10)、FAT32 挂载、目录和文件读取
+> （CRC32）全部通过；DAPLink 也以 HS 枚举。热插拔和会话丢失恢复
+> （VBUSERROR 中断重设 SESSION + 可选 1 s 看门狗）已验证。详见下方
+> “Lichee Nano 实测”。
 
 ## 板级接线与供电（必读）
 
@@ -29,6 +31,77 @@ J2 上的 USB Mass Storage 设备；示例自带一个精简的 BOT/SCSI
 3. 上电、接 U 盘前先用万用表确认 J2 的 VBUS（pin1）对 GND 约为 5 V。
 4. VBUS 无过流保护，建议使用低功耗 U 盘；异常发热立即断电。
 
+## Lichee Nano 实测（2026-12-03）
+
+板子：Lichee Pi Nano（F1C100s，32 MiB DRAM），UART0 PE0/PE1 115200，
+5V 排针独立供电；OTG 口接 U 盘时由板子的 5V 轨提供 VBUS。
+
+构建与运行：
+
+```sh
+west build -p always -b lichee_nano/f1c100s -d build/usb-host-nano \
+    drivers/usb_host_msc
+# FEL: xfel ddr f1c200s
+#      xfel write 0x80000000 build/usb-host-nano/zephyr/zephyr.bin
+#      xfel exec 0x80000000
+```
+
+枚举与容量（High-Speed，`speed 3`）：
+
+```text
+<inf> uhc_musb_suniv: port reset: POWER f0 DEVCTL 5d FRAME 001e speed 3
+<inf> usbh_msc: bulk endpoints IN 0x81 (512) OUT 0x02 (512)
+<inf> usbh_msc: INQUIRY:  USB  SanDisk 3.2Gen1 1.00
+<inf> usbh_msc: READ CAPACITY: 240328704 blocks x 512 bytes = 120164352 KiB
+```
+
+FAT32 目录与文件读取：
+
+```text
+uart:~$ umsc mount
+mounted FAT32 volume
+uart:~$ umsc ls /
+directory /:
+D        0  DOCS
+D        0  I386
+F    34652  README.HTM
+F  1314816  SETUP.EXE
+...
+uart:~$ umsc cat /WIN51
+/WIN51: 10 bytes read, CRC32 54f64756
+first 10 bytes: 57 69 6e 64 6f 77 73 20 0d 0a
+uart:~$ umsc cat /AUTORUN.INF
+/AUTORUN.INF: 110 bytes read, CRC32 014ab560
+uart:~$ umsc cat /README.HTM
+/README.HTM: 34652 bytes read, CRC32 95a85501
+```
+
+热插拔：U 盘拔出再插入时 `DEVCTL` 保持 0x5d，Host 栈自动移除并
+重新枚举，`umsc mount` 可直接重新挂载。
+
+总线供电设备插入时的 inrush 电流尖峰会让 MUSB A-device 产生
+VBUSERROR 并清 SESSION（Linux `musb_handle_intr_vbuserr()` 有相同描述）。
+驱动的 ISR 先按 Linux 的方式立即重设 SESSION，最多 3 次：
+
+```text
+<dbg> uhc_musb_suniv.musb_isr: VBUS error, re-arm session (retry left 2)
+```
+
+如果 VBUS 跌落持续、会话已经退回 B_IDLE（`DEVCTL` 0x98/0x80），
+workqueue 会重锁 PHY host ID、脉冲 VBUS、重开 session 并重新枚举：
+
+```text
+<dbg> uhc_musb_suniv: host session lost, DEVCTL 80
+<dbg> uhc_musb_suniv: restoring host session: DEVCTL 80
+<inf> usbh_msc: mass storage device removed
+<inf> uhc_musb_suniv: port reset: POWER f0 DEVCTL 5d FRAME 001e speed 3
+→ SanDisk 重新枚举
+```
+
+静默丢失（没有 VBUSERROR 中断）由可选的 1 s 轮询兜底覆盖，见
+`CONFIG_UHC_MUSB_SUNIV_SESSION_WATCHDOG`（默认关闭，本示例打开）。
+强制 `DEVCTL=0x98` 实测约 1.5 s 内完成恢复和重新枚举。
+
 ## 软件结构
 
 | 组件 | 说明 |
@@ -42,6 +115,9 @@ J2 上的 USB Mass Storage 设备；示例自带一个精简的 BOT/SCSI
 
 - Host/Device 共用同一个 MUSB 控制器和 PHY，`prj.conf` 显式设置
   `CONFIG_UDC_MUSB_SUNIV=n`；
+- 会话恢复主路径是 VBUSERROR 中断重设 SESSION（最多 3 次）；可选的
+  1 s 静默丢失看门狗由 `CONFIG_UHC_MUSB_SUNIV_SESSION_WATCHDOG=y`
+  打开（驱动默认关闭），本示例的 `prj.conf` 已打开；
 - 只实现只读 SCSI 命令，没有 WRITE(10)、格式化或分区操作；
 - FAT 读取要求 U 盘逻辑块大小 512 字节，支持 FAT16/FAT32，不支持
   exFAT 和 FAT12（会在 `umsc mount` 报 `-ENOTSUP`）。
@@ -66,7 +142,7 @@ west build -p always -b mangopi_r3/f1c200s -d build/usb-host \
 ```text
 <inf> usb_phy_suniv: acquired role 1: iscr 5202bc00
 <inf> uhc_musb_suniv: MUSB host init, EPINFO 00 RAMINFO 00 ISCR 5202bc00 DEVCTL 98
-<inf> uhc_musb_suniv: MUSB host enabled, POWER 60 DEVCTL 19
+<inf> uhc_musb_suniv: MUSB host enabled, POWER e0 DEVCTL 19
 <inf> usb_host_msc_sample: USB host enabled; connect a FAT16/FAT32 U disk to J2
 ```
 
@@ -102,15 +178,16 @@ no mass storage device: -19
 
 ## 已知限制 / 未验证
 
-- **未上板验证**：U 盘枚举、BOT/SCSI 传输、FAT 目录/文件读取、FS/HS
-  host 速度；以上需 2026-12-03 接 U 盘实测；
+- 已在 Lichee Nano 上验证 HS 枚举、BOT/SCSI、FAT32 目录/文件读取、
+  热插拔和会话恢复；
 - UHC 驱动目前是 PIO + 同步传输，未实现 DMA、等时/周期调度和外部
-  hub 的 split 事务；直连 U 盘预期只用到控制 + bulk；
-- 根端口进入 host 模式用 `DEVCTL.BDEVICE==0 && SESSION` 判定（与 Linux
-  一致），`DEVCTL.HM` 位在该核上未观察到置位；
-- 连接时驱动会先做一次端口复位来确定 HS/FS 速度，Host 栈随后按协议
-  再复位一次；
+  hub 的 split 事务；直连 U 盘只用到控制 + bulk；
+- 根端口进入 host 模式用 `DEVCTL.BDEVICE==0 && SESSION` 判定；有设备
+  连接后该核会置 HM（实测 DEVCTL=0x5d），无设备时为 0；
+- 连接时驱动先做一次端口复位确定 HS/FS 速度；Host 栈随后调用
+  `uhc_bus_reset`，驱动只上报 RESETED（设备已处于默认状态，不再复位）；
 - FAT 读取只支持 512 字节逻辑块、ASCII 文件名比较；不支持 exFAT、
-  FAT12、长文件名中的非 ASCII 比较；
-- VBUS 由 VCCIN 直接提供，无开关/限流；未做电气测量和过流测试；
-- 不支持 USB hub、其他 class（HID/CDC host）、热插拔压力测试。
+  FAT12、非 ASCII 长文件名比较；
+- 不支持其他 class（HID/CDC host）的枚举驱动；hub class 已编译，但
+  未用真实 hub 验证下游设备；
+- VBUS 由 VCCIN/5V 轨直接提供，无开关/限流；未做过流和长期压力测试。
