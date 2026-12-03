@@ -1,0 +1,17 @@
+config GPIO_TEST_BANK
+	int "GPIO bank used by the edge-interrupt self-test"
+	default 4
+	range 0 5
+	help
+	  GPIO bank index: 0=PA, 1=PB, 2=PC, 3=PD, 4=PE, 5=PF. The default PE
+	  matches the MangoPi R3 self-test.
+
+config GPIO_TEST_PIN
+	int "GPIO pin used by the edge-interrupt self-test"
+	default 0
+	range 0 31
+	help
+	  Pin number within the selected bank. Lichee Nano uses PA2 because PE0
+	  is UART0 RX and PE2 is the USB OTG ID pin.
+
+source "Kconfig.zephyr"

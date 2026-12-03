@@ -27,7 +27,19 @@ cd zephyr-suniv-examples
 west build -b mangopi_r3 -d build/gpio drivers/gpio
 ```
 
-PE0 在 P3 排针上，未连接板上外设，适合做 GPIO smoke test。
+PE0 在 MangoPi R3 的 P3 排针上，未连接板上外设，适合做 GPIO smoke test。
+自测引脚可以通过 Kconfig 选择：
+
+- `CONFIG_GPIO_TEST_BANK`：0=PA，1=PB，2=PC，3=PD，4=PE，5=PF，默认 4（PE）；
+- `CONFIG_GPIO_TEST_PIN`：bank 内引脚号，默认 0。
+
+例如 Lichee Nano 使用 PD0（PE0 是 UART0 RX，PE2 是 USB OTG ID，PA 没有
+bank 中断）：
+
+```sh
+west build -p always -b lichee_nano/f1c100s -d build/gpio-nano drivers/gpio \
+    -- -DCONFIG_GPIO_TEST_BANK=3 -DCONFIG_GPIO_TEST_PIN=0
+```
 
 ```text
 gpio devices
@@ -47,10 +59,10 @@ gpio get gpioe 0
 gpio_irq_test
 ```
 
-该命令把 PE0 配置为输入、上拉和双边沿中断，然后通过直接切换 PIO 上/下拉
-寄存器制造下降沿和上升沿，最后关闭中断并打印回调次数。PE0 只在排针上，
-不需要外部跳线。电平中断也可以由驱动配置，但测试不要用持续有效的电平，
-否则中断会不断重入。
+该命令把选定的 bank/pin 配置为输入、上拉和双边沿中断，然后通过直接切换
+PIO 上/下拉寄存器制造下降沿和上升沿，最后关闭中断并打印回调次数。默认的
+PE0 只在 MangoPi R3 排针上，不需要外部跳线；Lichee Nano 使用 PD0。
+电平中断也可以由驱动配置，但测试不要用持续有效的电平，否则中断会不断重入。
 
 ## 实测结果（2026-11-30）
 
