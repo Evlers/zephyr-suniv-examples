@@ -5,7 +5,7 @@
  */
 
 /*
- * SD card bring-up test for the MangoPi R3 TF slot.
+ * SD card bring-up test for the suniv SDC0 TF slot (MangoPi R3 / Evlers Reel).
  *
  * Reads the card identity sectors, verifies repeated multi-block reads, and
  * writes a pattern to the last sector before restoring the original data.
@@ -165,7 +165,7 @@ SHELL_CMD_REGISTER(mmc_test, NULL, "Run the SD card read/write test", cmd_mmc_te
 
 int main(void)
 {
-	printk("mmc: MangoPi R3 TF card test\n");
+	printk("mmc: suniv TF card test\n");
 	test_card();
 	printk("mmc: ready, use mmc_test to run again\n");
 

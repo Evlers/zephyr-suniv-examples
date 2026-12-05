@@ -7,7 +7,8 @@ suniv SDC0 SD/MMC 卡测试：初始化、基本读写、大块传输和稳定�
 - SDC0 使用 PF0–PF5，复用功能 2：
   - PF2 `SDC0_CLK`、PF3 `SDC0_CMD`
   - PF1 `SDC0_D0`、PF0 `SDC0_D1`、PF5 `SDC0_D2`、PF4 `SDC0_D3`
-- 4-bit 总线，卡座没有独立 CD 引脚，驱动按“有卡”尝试初始化；
+- 4-bit 总线；MangoPi R3 卡座没有独立 CD 引脚，驱动按“有卡”尝试初始化；
+  Evlers Reel 使用 PE4 低有效卡检测，并在 `cd-gpios` 中使能上拉；
 - 驱动：`sdhc_suniv`，binding `allwinner,suniv-mmc`；
 - 控制器使用内部 IDMAC，描述符地址是字节地址；
 - 初始化时钟 400 kHz，识别后切换到 25 MHz High Speed；
@@ -18,8 +19,15 @@ suniv SDC0 SD/MMC 卡测试：初始化、基本读写、大块传输和稳定�
 构建：
 
 ```sh
-cd zephyr-suniv-examples
-west build -b mangopi_r3 -d build/mmc drivers/mmc
+# MangoPi R3
+west build -b mangopi_r3/f1c200s \
+    -d zephyr-suniv-examples/build/mmc \
+    zephyr-suniv-examples/drivers/mmc
+
+# Evlers Reel（4-bit SDC0 + PE4 卡检测）
+west build -b evlers_reel/f1c100s \
+    -d zephyr-suniv-examples/build/evlers-reel-mmc \
+    zephyr-suniv-examples/drivers/mmc
 ```
 
 启动后会自动执行一次 `mmc_test`，也可以从 shell 重新执行：
@@ -51,7 +59,10 @@ mmc_stress
 
 写测试只使用卡末尾区域，测试结束会恢复原内容。
 
-## 实测结果（2026-12-01）
+## 实测结果（2026-12-01，MangoPi R3）
+
+以下结果是 MangoPi R3 SDC0 卡座的结果；Evlers Reel 使用 4-bit TF 槽
+（PE4 卡检测）。
 
 基本测试：
 

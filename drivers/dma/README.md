@@ -30,6 +30,14 @@ DDMA `CFG` 的 0:25 位与 NDMA 相同，但 26:31 是 DST_INC8(26)、
 reserved(27)、MEM_SET(28)、CONT(29)、BUSY(30)、LOADING(31)，没有
 NDMA 的 WAIT_STATE 字段。
 
+## 构建
+
+```sh
+west build -b evlers_reel/f1c100s \
+    -d zephyr-suniv-examples/build/evlers-reel-dma \
+    zephyr-suniv-examples/drivers/dma
+```
+
 ## 实测结果（2026-11-30）
 
 完整串口记录：下方[串口记录](#串口记录)。
@@ -44,7 +52,9 @@ dma_sg 4          → DMA SG OK: 4 blocks x 1024 bytes, channel 4
 ```
 
 说明 NDMA 通道 0/DDMA 通道 4、两种 SDRAM DRQ、block list 软件链、
-超 128 KiB 自动拆分、IRQ 18 完成回调和数据校验均正常。验证范围：M2M 由
+超 128 KiB 自动拆分、IRQ 18 完成回调和数据校验均正常。
+2026-12-03 在 Evlers Reel（F1C100S，32 MiB，FEL RAM）
+复测：`dma_copy 200000 0/4`、`dma_sg 0/4` 均通过。验证范围：M2M 由
 NDMA/DDMA 验证；P2M 和 M2P 由 SPI0 RX/TX-only DMA 在 NDMA 上验证。DDMA
 的外设方向代码已实现，但目前没有 DDMA peripheral consumer；DDMA channel 3
 的 INCR8/MEM_SET 未用。SPI0 RX/TX DMA 由 `CONFIG_SPI_SUNIV_DMA` 在 SPI
