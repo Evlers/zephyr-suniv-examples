@@ -4,7 +4,7 @@
 
 Allwinner suniv 系列（F1C100s / F1C200s）的驱动示例和应用示例。
 
-本仓库只包含示例源码、配置、说明和实测记录。
+本仓库只包含示例源码、配置和说明。
 
 ## 目录
 
@@ -43,19 +43,10 @@ zephyr-suniv-examples/
 | `drivers/lradc` | 6-bit LRADC 单通道采样、ADC shell |
 | `drivers/pwm` | suniv 两通道 PWM、Evlers Reel PE6 背光、安全关闭 |
 | `drivers/display` | DEBE/TCON0 RGB、P0397BR009（ST7701S）、VSYNC 双缓冲、彩条 |
-| `drivers/usb_cdc_acm` | USB device 模式、MUSB UDC/PHY、CDC ACM 回环、HS/FS；已上板验证 |
+| `drivers/usb_cdc_acm` | USB device 模式、MUSB UDC/PHY、CDC ACM 回环、HS/FS |
 | `drivers/usb_msc` | USB device MSC、专用 4 MiB RAM disk、裸块 fill/CRC/verify |
 | `drivers/usb_hid` | USB device 自定义 HID、64 字节 input/output/feature 报告 |
 | `drivers/usb_host_msc` | USB Host 模式、只读 MSC (BOT/SCSI)、FAT16/FAT32 目录与文件 CRC |
 | `applications/minimal` | UART console、tick、INTC、MMU/cache、shell、reboot |
 | `applications/littlefs` | LittleFS 挂载、读写、持久化 |
 | `applications/audio` | 音乐播放 DMA、麦克风到扬声器双向 DMA 回环 |
-
-## 记录约定
-
-- 显示/音频/PWM 示例面向 `evlers_reel` 板；实测结果已在 Evlers Reel 上验证；
-  LVGL 后续单独做示例；
-- 每个示例都有自己的 `src/main.c`，没有公共源码目录；
-- 每个示例的测试方法、命令、串口记录和实测结果都写在该示例的
-  `README.md`；
-- 示例的 devicetree overlay 放在示例目录的 `boards/` 或根目录；
