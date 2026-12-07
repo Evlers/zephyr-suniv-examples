@@ -17,6 +17,7 @@ zephyr-suniv-examples/
 │   ├── mmc/                    # SD/MMC 卡读写测试
 │   ├── i2c/                    # TWI0 NS2009 IRQ/异步测试
 │   ├── counter/                # timer1/timer2 counter
+│   ├── lradc/                 # 6-bit LRADC 采样
 │   ├── pwm/                    # Evlers Reel 背光 PWM
 │   ├── display/                # RGB 显示 / DEBE / TCON
 │   ├── usb_cdc_acm/            # USB OTG device CDC ACM 回环
@@ -39,6 +40,7 @@ zephyr-suniv-examples/
 | `drivers/mmc` | SD/MMC 初始化、多块/压力读、写回与恢复 |
 | `drivers/i2c` | TWI0 中断 + 异步回调、NS2009 读取、重复 START、NACK 与恢复 |
 | `drivers/counter` | timer1 只读 counter、timer2 alarm/periodic |
+| `drivers/lradc` | 6-bit LRADC 单通道采样、ADC shell |
 | `drivers/pwm` | suniv 两通道 PWM、Evlers Reel PE6 背光、安全关闭 |
 | `drivers/display` | DEBE/TCON0 RGB、P0397BR009（ST7701S）、VSYNC 双缓冲、彩条 |
 | `drivers/usb_cdc_acm` | USB device 模式、MUSB UDC/PHY、CDC ACM 回环、HS/FS；已上板验证 |

@@ -19,6 +19,7 @@ zephyr-suniv-examples/
 │   ├── mmc/                    # SD/MMC card read/write test
 │   ├── i2c/                    # TWI0 NS2009 IRQ/async test
 │   ├── counter/                # timer1/timer2 counter
+│   ├── lradc/                 # 6-bit LRADC sampling
 │   ├── pwm/                    # Evlers Reel backlight PWM
 │   ├── display/                # RGB display / DEBE / TCON
 │   ├── usb_cdc_acm/            # USB OTG device CDC ACM loopback
@@ -41,6 +42,7 @@ zephyr-suniv-examples/
 | `drivers/mmc` | SD/MMC init, multi-block/stress reads, write/restore |
 | `drivers/i2c` | TWI0 IRQ + async callback, NS2009 reads, repeated START, NACK and recovery |
 | `drivers/counter` | timer1 read-only counter, timer2 alarm/periodic |
+| `drivers/lradc` | Single-channel 6-bit LRADC sampling and ADC shell |
 | `drivers/pwm` | suniv two-channel PWM, Evlers Reel PE6 backlight, safe off |
 | `drivers/display` | DEBE/TCON0 RGB, P0397BR009 (ST7701S), VSYNC double buffer, colour bars |
 | `drivers/usb_cdc_acm` | USB device mode, MUSB UDC/PHY, CDC ACM echo, HS and FS; verified on hardware |
