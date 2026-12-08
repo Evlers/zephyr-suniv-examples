@@ -1,0 +1,54 @@
+/*
+ * MangoPi R3 display: 480x272 RGB565 panel on the 16-bit LCD connector.
+ *
+ * The board devicetree only describes the connector pin groups
+ * (lcd_rgb565_pins / lcd_rgb888_pins); the panel timing lives here so the
+ * board stays panel-agnostic.
+ *
+ * Timing source: mainline panel-simple.c, Ampire AM-480272H3TMQW-T01H and
+ * Newhaven NHD-4.3-480272EF-ATXL (identical mode): 9 MHz pixel clock,
+ * H = 480 active + 2 front + 41 sync + 2 back = 525 clocks,
+ * V = 272 active + 2 front + 10 sync + 2 back = 286 lines.
+ * Refresh = 9,000,000 / (525 * 286) = 59.94 Hz (~60 Hz).
+ *
+ * Polarity follows the Newhaven bus flags (HSYNC/VSYNC active low, DE
+ * active high, PIXDATA_DRIVE_POSEDGE mapped to pixelclk-active-falling:
+ * source drives on the rising edge, panel samples on the falling edge),
+ * because it is the only 480x272 profile in panel-simple with explicit bus
+ * flags.  The Ampire profile for the same mode uses active-high sync.  NOT
+ * measured on hardware: if the image is shifted, torn or the sync is lost,
+ * adjust the four polarity booleans and the porches to the actual panel
+ * datasheet.
+ *
+ * Backlight: the U5 MT9284-28J boost enable (pin 4) is pulled up to
+ * VCC3V3 by R36 (1K), while R35 (NC) isolates the optional PE6/PWM1
+ * control net.  The backlight is therefore enabled by hardware as soon as
+ * VCC3V3 is present; there is no GPIO, regulator or init hook to drive.
+ * No "backlight" phandle is set, so display_set_brightness()/blanking only
+ * gates the DEBE and TCON outputs.
+ */
+
+/ {
+	chosen {
+		zephyr,display = &display;
+	};
+};
+
+&display {
+	status = "okay";
+	pinctrl-0 = <&lcd_rgb565_pins>;
+	pinctrl-names = "default";
+	width = <480>;
+	height = <272>;
+	pixel-clock = <9000000>;
+	hsync-pulse-width = <41>;
+	hsync-back-porch = <2>;
+	hsync-front-porch = <2>;
+	vsync-pulse-width = <10>;
+	vsync-back-porch = <2>;
+	vsync-front-porch = <2>;
+	hsync-active-low;
+	vsync-active-low;
+	de-active-high;
+	pixelclk-active-falling;
+};

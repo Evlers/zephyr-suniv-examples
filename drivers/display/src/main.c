@@ -11,20 +11,43 @@
 #include <string.h>
 
 #include <zephyr/device.h>
+#include <zephyr/devicetree.h>
 #include <zephyr/drivers/display.h>
 #include <zephyr/drivers/display/suniv_display.h>
 #include <zephyr/kernel.h>
 #include <zephyr/shell/shell.h>
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/printk.h>
+#include <zephyr/sys/util.h>
 
-#define PANEL_WIDTH  480U
-#define PANEL_HEIGHT 800U
-#define PANEL_BYTES  (PANEL_WIDTH * PANEL_HEIGHT * 2U)
+/* Generated framebuffers must match the active panel, which is selected in
+ * the board devicetree (480x800 on Evlers Reel, 480x272 on MangoPi R3 and
+ * Lichee Nano). */
+#define DISPLAY_NODE DT_CHOSEN(zephyr_display)
+#define PANEL_WIDTH  ((size_t)DT_PROP(DISPLAY_NODE, width))
+#define PANEL_HEIGHT ((size_t)DT_PROP(DISPLAY_NODE, height))
+#define FRAMEBUFFER_RGB888 \
+	(DT_ENUM_IDX_OR(DISPLAY_NODE, framebuffer_format, 0) == 1)
+#define BYTES_PER_PIXEL (FRAMEBUFFER_RGB888 ? 3U : 2U)
+#define PANEL_BYTES  (PANEL_WIDTH * PANEL_HEIGHT * BYTES_PER_PIXEL)
+
+/* Boards with a software-controlled backlight keep the panel dark until the
+ * user asks for a frame; with a hardwired backlight the panel is already lit,
+ * so show colour bars as soon as the display is ready. */
+#define HAS_BACKLIGHT DT_NODE_HAS_PROP(DISPLAY_NODE, backlight)
 
 static const struct device *const display = DEVICE_DT_GET(DT_CHOSEN(zephyr_display));
-static uint16_t pattern[PANEL_WIDTH * PANEL_HEIGHT] __aligned(32);
-static uint16_t tile[64 * 64] __aligned(32);
+static uint8_t pattern[PANEL_BYTES] __aligned(32);
+static uint8_t tile[64 * 64 * BYTES_PER_PIXEL] __aligned(32);
+
+/*
+ * Source frames for the DEFE scaling test.  The frontend reads a YUYV source
+ * directly, so two buffers let it keep scanning the committed frame while the
+ * next test pattern is built.  The RGB565 path is converted to XRGB8888 by
+ * the display driver before it reaches the frontend.
+ */
+static uint16_t scale_src[2][PANEL_WIDTH * PANEL_HEIGHT] __aligned(32);
+static uint8_t scale_src_next;
 
 #define STRESS_STACK_SIZE 2048U
 static K_THREAD_STACK_DEFINE(stress_stack, STRESS_STACK_SIZE);
@@ -36,6 +59,39 @@ static uint32_t stress_duration_ms;
 static uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b)
 {
 	return ((uint16_t)(r >> 3) << 11) | ((uint16_t)(g >> 2) << 5) | (b >> 3);
+}
+
+static void set_pixel(uint8_t *dst, size_t index, uint8_t r, uint8_t g, uint8_t b)
+{
+#if FRAMEBUFFER_RGB888
+	/* Zephyr PIXEL_FORMAT_RGB_888 stores B, G, R in memory on
+	 * little-endian targets (word order is R, G, B). */
+	dst[index * 3U + 0U] = b;
+	dst[index * 3U + 1U] = g;
+	dst[index * 3U + 2U] = r;
+#else
+	uint16_t color = rgb565(r, g, b);
+
+	memcpy(&dst[index * 2U], &color, sizeof(color));
+#endif
+}
+
+static void fill_rgb(uint8_t *dst, size_t count, uint8_t r, uint8_t g, uint8_t b)
+{
+	for (size_t i = 0U; i < count; i++) {
+		set_pixel(dst, i, r, g, b);
+	}
+}
+
+static void rgb565_decode(uint16_t color, uint8_t *r, uint8_t *g, uint8_t *b)
+{
+	uint8_t r5 = (color >> 11) & 0x1fU;
+	uint8_t g6 = (color >> 5) & 0x3fU;
+	uint8_t b5 = color & 0x1fU;
+
+	*r = (r5 << 3) | (r5 >> 2);
+	*g = (g6 << 2) | (g6 >> 4);
+	*b = (b5 << 3) | (b5 >> 2);
 }
 
 static int write_full_frame(void)
@@ -64,12 +120,18 @@ static int cmd_partial(const struct shell *sh, size_t argc, char **argv)
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
 
-	for (size_t i = 0U; i < ARRAY_SIZE(tile); i++) {
-		tile[i] = 0xf800U;
-	}
+	fill_rgb(tile, 64U * 64U, 255U, 0U, 0U);
 
 	for (uint16_t x = 0U; x + 64U <= PANEL_WIDTH; x += 64U) {
-		int ret = display_write(display, x, (x / 64U) * 64U, &desc, tile);
+		uint16_t y = (x / 64U) * 64U;
+		int ret;
+
+		/* The staircase stops when the next 64-line tile would not fit
+		 * the active panel height. */
+		if (y + 64U > PANEL_HEIGHT) {
+			break;
+		}
+		ret = display_write(display, x, y, &desc, tile);
 
 		if (ret != 0) {
 			shell_error(sh, "partial write at x=%u failed: %d", x, ret);
@@ -116,28 +178,37 @@ static int cmd_info(const struct shell *sh, size_t argc, char **argv)
 	}
 	display_get_capabilities(display, &caps);
 	shell_print(sh, "device: %s", display->name);
-	shell_print(sh, "resolution: %ux%u format: RGB565",
-		    caps.x_resolution, caps.y_resolution);
+	shell_print(sh, "resolution: %ux%u format: %s",
+		    caps.x_resolution, caps.y_resolution,
+		    FRAMEBUFFER_RGB888 ? "RGB888" : "RGB565");
 	shell_print(sh, "framebuffer: %p", display_get_framebuffer(display));
 	return 0;
 }
 
-static int cmd_bars(const struct shell *sh, size_t argc, char **argv)
+static void fill_bars(void)
 {
-	static const uint16_t colors[] = {
-		0xffff, 0xffe0, 0x07e0, 0x07ff, 0x001f, 0xf81f, 0x0000
+	static const uint8_t colors[][3] = {
+		{ 255, 255, 255 }, { 255, 255, 0 }, { 0, 255, 0 },
+		{ 0, 255, 255 }, { 0, 0, 255 }, { 255, 0, 255 },
+		{ 0, 0, 0 },
 	};
 
+	for (size_t y = 0U; y < PANEL_HEIGHT; y++) {
+		for (size_t x = 0U; x < PANEL_WIDTH; x++) {
+			size_t bar = (x * ARRAY_SIZE(colors)) / PANEL_WIDTH;
+
+			set_pixel(pattern, y * PANEL_WIDTH + x,
+				  colors[bar][0], colors[bar][1], colors[bar][2]);
+		}
+	}
+}
+
+static int cmd_bars(const struct shell *sh, size_t argc, char **argv)
+{
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
 
-	for (uint16_t y = 0U; y < PANEL_HEIGHT; y++) {
-		for (uint16_t x = 0U; x < PANEL_WIDTH; x++) {
-			uint16_t bar = (x * ARRAY_SIZE(colors)) / PANEL_WIDTH;
-
-			pattern[y * PANEL_WIDTH + x] = colors[bar];
-		}
-	}
+	fill_bars();
 	int ret = write_full_frame();
 
 	if (ret != 0) {
@@ -145,6 +216,331 @@ static int cmd_bars(const struct shell *sh, size_t argc, char **argv)
 		return ret;
 	}
 	shell_print(sh, "colour bars written");
+	return 0;
+}
+
+static void fill_gradient(void)
+{
+	size_t half = PANEL_HEIGHT / 2U;
+
+	for (size_t y = 0U; y < PANEL_HEIGHT; y++) {
+		for (size_t x = 0U; x < PANEL_WIDTH; x++) {
+			uint8_t r, g, b;
+
+			if (y < half) {
+				/* Gray ramp: on a 6-bit panel the missing
+				 * low bits show as vertical steps unless the
+				 * TCON dither stage fills them in. */
+				r = g = b = (uint8_t)((x * 255U) /
+						      (PANEL_WIDTH - 1U));
+			} else {
+				/* Hue sweep red -> yellow -> green -> cyan
+				 * -> blue -> magenta -> red. */
+				uint32_t pos = (uint32_t)(x * 6U * 256U /
+							  (PANEL_WIDTH - 1U));
+				uint32_t seg = pos / 256U;
+				uint32_t frac = pos % 256U;
+				uint8_t up = (uint8_t)frac;
+				uint8_t down = (uint8_t)(255U - frac);
+
+				if (seg > 5U) {
+					seg = 5U;
+					up = 255U;
+					down = 0U;
+				}
+
+				switch (seg) {
+				case 0U:
+					r = 255U; g = up;   b = 0U;
+					break;
+				case 1U:
+					r = down; g = 255U; b = 0U;
+					break;
+				case 2U:
+					r = 0U;   g = 255U; b = up;
+					break;
+				case 3U:
+					r = 0U;   g = down; b = 255U;
+					break;
+				case 4U:
+					r = up;   g = 0U;   b = 255U;
+					break;
+				default:
+					r = 255U; g = 0U;   b = down;
+					break;
+				}
+			}
+
+			set_pixel(pattern, y * PANEL_WIDTH + x, r, g, b);
+		}
+	}
+}
+
+static int cmd_gradient(const struct shell *sh, size_t argc, char **argv)
+{
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+
+	fill_gradient();
+	int ret = write_full_frame();
+
+	if (ret != 0) {
+		shell_error(sh, "display_write failed: %d", ret);
+		return ret;
+	}
+	shell_print(sh, "gradient written: top gray ramp, bottom hue ramp");
+	shell_print(sh, "compare with: display_test dither off|on");
+	return 0;
+}
+
+static int cmd_dither(const struct shell *sh, size_t argc, char **argv)
+{
+	bool enable;
+
+	if (argc < 2) {
+		shell_print(sh, "dither %s",
+			    suniv_display_get_dither(display) ? "on" : "off");
+		return 0;
+	}
+
+	if (strcmp(argv[1], "on") == 0) {
+		enable = true;
+	} else if (strcmp(argv[1], "off") == 0) {
+		enable = false;
+	} else {
+		shell_error(sh, "usage: display_test dither <on|off>");
+		return -EINVAL;
+	}
+
+	int ret = suniv_display_set_dither(display, enable);
+
+	if (ret != 0) {
+		shell_error(sh, "dither set failed: %d", ret);
+		return ret;
+	}
+	shell_print(sh, "dither %s",
+		    suniv_display_get_dither(display) ? "on" : "off");
+	return 0;
+}
+
+#define SCALE_DEFAULT_WIDTH  320U
+#define SCALE_DEFAULT_HEIGHT 240U
+
+static void scale_pattern_rgb(size_t x, size_t y, size_t w, size_t h,
+			      uint8_t *r, uint8_t *g, uint8_t *b)
+{
+	static const uint8_t bars[][3] = {
+		{ 255, 255, 255 }, { 255, 255, 0 }, { 0, 255, 255 },
+		{ 0, 255, 0 }, { 255, 0, 255 }, { 255, 0, 0 },
+		{ 0, 0, 255 }, { 0, 0, 0 },
+	};
+	size_t bar = (x * ARRAY_SIZE(bars)) / w;
+
+	*r = bars[bar][0];
+	*g = bars[bar][1];
+	*b = bars[bar][2];
+
+	/* White border plus a 32-pixel grid: edges and thin lines make
+	 * scaling artefacts (phase, tap weights, wrong ratio) visible. */
+	if (x == 0U || y == 0U || x == w - 1U || y == h - 1U ||
+	    (x % 32U) == 0U || (y % 32U) == 0U) {
+		*r = 255U;
+		*g = 255U;
+		*b = 255U;
+	}
+}
+
+static uint8_t scale_clamp(int value)
+{
+	return (uint8_t)(value < 0 ? 0 : (value > 255 ? 255 : value));
+}
+
+/* BT.601 limited-range YUV, matching the frontend's CSC stage. */
+static uint8_t scale_y(uint8_t r, uint8_t g, uint8_t b)
+{
+	return scale_clamp(((66 * r + 129 * g + 25 * b + 128) >> 8) + 16);
+}
+
+static uint8_t scale_u(uint8_t r, uint8_t g, uint8_t b)
+{
+	return scale_clamp(((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128);
+}
+
+static uint8_t scale_v(uint8_t r, uint8_t g, uint8_t b)
+{
+	return scale_clamp(((112 * r - 94 * g - 18 * b + 128) >> 8) + 128);
+}
+
+static void scale_fill_rgb565(uint16_t *dst, uint16_t w, uint16_t h)
+{
+	for (size_t y = 0U; y < h; y++) {
+		for (size_t x = 0U; x < w; x++) {
+			uint8_t r, g, b;
+
+			scale_pattern_rgb(x, y, w, h, &r, &g, &b);
+			dst[y * w + x] = rgb565(r, g, b);
+		}
+	}
+}
+
+static void scale_fill_yuyv(uint8_t *dst, uint16_t w, uint16_t h)
+{
+	for (size_t y = 0U; y < h; y++) {
+		for (size_t x = 0U; x < w; x += 2U) {
+			uint8_t r0, g0, b0, r1, g1, b1;
+			size_t off = (y * (size_t)w + x) * 2U;
+
+			scale_pattern_rgb(x, y, w, h, &r0, &g0, &b0);
+			scale_pattern_rgb(x + 1U, y, w, h, &r1, &g1, &b1);
+
+			/* 4:2:2 shares one chroma pair; average the two
+			 * pixels so a bar edge does not pick an arbitrary
+			 * hue.  The frontend expects Y0 U0 Y1 V0. */
+			dst[off + 0U] = scale_y(r0, g0, b0);
+			dst[off + 1U] = scale_u((r0 + r1) / 2U, (g0 + g1) / 2U,
+						(b0 + b1) / 2U);
+			dst[off + 2U] = scale_y(r1, g1, b1);
+			dst[off + 3U] = scale_v((r0 + r1) / 2U, (g0 + g1) / 2U,
+						(b0 + b1) / 2U);
+		}
+	}
+}
+
+static void scale_fit_rect(uint16_t src_w, uint16_t src_h,
+			   uint16_t *dst_x, uint16_t *dst_y,
+			   uint16_t *dst_w, uint16_t *dst_h)
+{
+	uint32_t panel_w = PANEL_WIDTH;
+	uint32_t panel_h = PANEL_HEIGHT;
+	uint32_t w, h;
+
+	/* Keep the source aspect ratio and centre it (letterbox). */
+	if (panel_w * src_h <= panel_h * src_w) {
+		w = panel_w;
+		h = (uint32_t)src_h * panel_w / src_w;
+	} else {
+		h = panel_h;
+		w = (uint32_t)src_w * panel_h / src_h;
+	}
+
+	if (w == 0U) {
+		w = 1U;
+	}
+	if (h == 0U) {
+		h = 1U;
+	}
+
+	*dst_w = (uint16_t)w;
+	*dst_h = (uint16_t)h;
+	*dst_x = (uint16_t)((panel_w - w) / 2U);
+	*dst_y = (uint16_t)((panel_h - h) / 2U);
+}
+
+static int cmd_scale(const struct shell *sh, size_t argc, char **argv)
+{
+	bool yuyv = false;
+	size_t arg = 1U;
+	unsigned long src_w = SCALE_DEFAULT_WIDTH;
+	unsigned long src_h = SCALE_DEFAULT_HEIGHT;
+	uint16_t *src;
+	uint16_t dst_x, dst_y, dst_w, dst_h;
+	struct suniv_display_stats stats;
+	int ret;
+
+	if (argc > 1U && strcmp(argv[1], "yuyv") == 0) {
+		yuyv = true;
+		arg = 2U;
+	}
+
+	if (argc == arg + 2U) {
+		char *end = NULL;
+
+		src_w = strtoul(argv[arg], &end, 0);
+		if (end == argv[arg] || *end != '\0') {
+			shell_error(sh, "invalid width: %s", argv[arg]);
+			return -EINVAL;
+		}
+		src_h = strtoul(argv[arg + 1U], &end, 0);
+		if (end == argv[arg + 1U] || *end != '\0') {
+			shell_error(sh, "invalid height: %s", argv[arg + 1U]);
+			return -EINVAL;
+		}
+	} else if (argc != arg) {
+		shell_error(sh, "usage: display_test scale [yuyv] [width height]");
+		return -EINVAL;
+	}
+
+	if (src_w < 16UL || src_w > 2048UL ||
+	    src_h < 16UL || src_h > 2048UL) {
+		shell_error(sh, "source must be 16..2048 pixels");
+		return -EINVAL;
+	}
+	if (yuyv && (src_w & 1UL) != 0UL) {
+		shell_error(sh, "YUYV source width must be even");
+		return -EINVAL;
+	}
+	if (src_w * src_h > ARRAY_SIZE(scale_src[0])) {
+		shell_error(sh, "source %lux%lu exceeds the %ux%u test buffer",
+			    src_w, src_h, (uint32_t)PANEL_WIDTH,
+			    (uint32_t)PANEL_HEIGHT);
+		return -EINVAL;
+	}
+	if (!device_is_ready(display)) {
+		shell_error(sh, "display is not ready");
+		return -ENODEV;
+	}
+	if (!yuyv && src_w == (unsigned long)PANEL_WIDTH &&
+	    src_h == (unsigned long)PANEL_HEIGHT) {
+#if FRAMEBUFFER_RGB888
+		shell_print(sh, "note: source equals panel; RGB565 source goes through DEFE");
+#else
+		shell_print(sh, "note: source equals panel; RGB565 uses the 1:1 path, not DEFE");
+#endif
+	}
+
+	src = scale_src[scale_src_next];
+	scale_src_next ^= 1U;
+
+	if (yuyv) {
+		scale_fill_yuyv((uint8_t *)src, (uint16_t)src_w,
+				(uint16_t)src_h);
+	} else {
+		scale_fill_rgb565(src, (uint16_t)src_w, (uint16_t)src_h);
+	}
+
+	scale_fit_rect((uint16_t)src_w, (uint16_t)src_h,
+		       &dst_x, &dst_y, &dst_w, &dst_h);
+
+	shell_print(sh, "DEFE scale %s %lux%lu -> %ux%u+%u+%u",
+		    yuyv ? "YUYV" : "RGB565", src_w, src_h,
+		    dst_w, dst_h, dst_x, dst_y);
+
+	ret = suniv_display_present_rect(display, src,
+					 yuyv ? SUNIV_DISPLAY_FMT_YUYV :
+						SUNIV_DISPLAY_FMT_RGB565,
+					 (uint16_t)src_w, (uint16_t)src_h,
+					 dst_x, dst_y, dst_w, dst_h);
+	if (ret != 0) {
+		if (ret == -EAGAIN) {
+			shell_error(sh, "display is blanked; run display_test blank off");
+		} else if (ret == -ENOMEM) {
+			shell_error(sh, "DEFE staging allocation failed; "
+				    "increase CONFIG_HEAP_MEM_POOL_SIZE");
+		} else if (ret == -ENOTSUP) {
+			shell_error(sh, "DEFE unavailable; check CONFIG_DISPLAY_SUNIV_FE");
+		} else {
+			shell_error(sh, "scale failed: %d", ret);
+		}
+		return ret;
+	}
+
+	if (suniv_display_get_stats(display, &stats) == 0) {
+		shell_print(sh, "fe_frames=%u conversions=%u errors=%u "
+			    "vsync_timeouts=%u debe_load_timeouts=%u",
+			    stats.fe_frames, stats.fe_conversions, stats.fe_errors,
+			    stats.vsync_timeouts, stats.debe_load_timeouts);
+	}
+	shell_print(sh, "scaled frame committed; another display command returns to 1:1");
 	return 0;
 }
 
@@ -162,9 +558,10 @@ static int cmd_solid(const struct shell *sh, size_t argc, char **argv)
 		shell_error(sh, "invalid RGB565 value: %s", argv[1]);
 		return -EINVAL;
 	}
-	for (size_t i = 0U; i < ARRAY_SIZE(pattern); i++) {
-		pattern[i] = (uint16_t)color;
-	}
+	uint8_t r, g, b;
+
+	rgb565_decode((uint16_t)color, &r, &g, &b);
+	fill_rgb(pattern, PANEL_WIDTH * PANEL_HEIGHT, r, g, b);
 	int ret = write_full_frame();
 
 	if (ret != 0) {
@@ -181,19 +578,18 @@ static int cmd_color(const struct shell *sh, size_t argc, char **argv)
 		shell_error(sh, "usage: display_test color <r> <g> <b>");
 		return -EINVAL;
 	}
-	uint16_t color = rgb565((uint8_t)atoi(argv[1]), (uint8_t)atoi(argv[2]),
-				(uint8_t)atoi(argv[3]));
+	uint8_t r = (uint8_t)atoi(argv[1]);
+	uint8_t g = (uint8_t)atoi(argv[2]);
+	uint8_t b = (uint8_t)atoi(argv[3]);
 
-	for (size_t i = 0U; i < ARRAY_SIZE(pattern); i++) {
-		pattern[i] = color;
-	}
+	fill_rgb(pattern, PANEL_WIDTH * PANEL_HEIGHT, r, g, b);
 	int ret = write_full_frame();
 
 	if (ret != 0) {
 		shell_error(sh, "display_write failed: %d", ret);
 		return ret;
 	}
-	shell_print(sh, "RGB(%s,%s,%s) -> 0x%04x", argv[1], argv[2], argv[3], color);
+	shell_print(sh, "RGB(%s,%s,%s) written", argv[1], argv[2], argv[3]);
 	return 0;
 }
 
@@ -242,7 +638,9 @@ static int cmd_blank(const struct shell *sh, size_t argc, char **argv)
 
 static void stress_worker(void *p1, void *p2, void *p3)
 {
-	static const uint16_t colors[] = { 0xf800U, 0x07e0U, 0x001fU, 0xffffU };
+	static const uint8_t colors[][3] = {
+		{ 255, 0, 0 }, { 0, 255, 0 }, { 0, 0, 255 }, { 255, 255, 255 },
+	};
 	int64_t end = k_uptime_get() + stress_duration_ms;
 	uint32_t i = 0U;
 
@@ -251,11 +649,10 @@ static void stress_worker(void *p1, void *p2, void *p3)
 	ARG_UNUSED(p3);
 
 	while (!atomic_get(&stress_stop) && k_uptime_get() < end) {
-		uint16_t color = colors[i++ % ARRAY_SIZE(colors)];
+		const uint8_t *color = colors[i++ % ARRAY_SIZE(colors)];
 
-		for (size_t j = 0U; j < ARRAY_SIZE(pattern); j++) {
-			pattern[j] = color;
-		}
+		fill_rgb(pattern, PANEL_WIDTH * PANEL_HEIGHT,
+			 color[0], color[1], color[2]);
 		int ret = write_full_frame();
 
 		if (ret != 0) {
@@ -269,13 +666,13 @@ static void stress_worker(void *p1, void *p2, void *p3)
 static int cmd_read(const struct shell *sh, size_t argc, char **argv)
 {
 	struct display_buffer_descriptor desc = {
-		.buf_size = 4U * sizeof(uint16_t),
+		.buf_size = 4U * BYTES_PER_PIXEL,
 		.width = 2U,
 		.height = 2U,
 		.pitch = 2U,
 		.frame_incomplete = false,
 	};
-	uint16_t pixels[4];
+	uint8_t pixels[4 * BYTES_PER_PIXEL];
 	int ret;
 
 	ARG_UNUSED(argc);
@@ -286,8 +683,20 @@ static int cmd_read(const struct shell *sh, size_t argc, char **argv)
 		shell_error(sh, "read failed: %d", ret);
 		return ret;
 	}
-	shell_print(sh, "pixels: %04x %04x %04x %04x",
-		    pixels[0], pixels[1], pixels[2], pixels[3]);
+#if FRAMEBUFFER_RGB888
+	shell_print(sh, "pixels: %02x%02x%02x %02x%02x%02x %02x%02x%02x %02x%02x%02x",
+		    pixels[2], pixels[1], pixels[0], pixels[5], pixels[4],
+		    pixels[3], pixels[8], pixels[7], pixels[6], pixels[11],
+		    pixels[10], pixels[9]);
+#else
+	uint16_t p0, p1, p2, p3;
+
+	memcpy(&p0, &pixels[0], sizeof(p0));
+	memcpy(&p1, &pixels[2], sizeof(p1));
+	memcpy(&p2, &pixels[4], sizeof(p2));
+	memcpy(&p3, &pixels[6], sizeof(p3));
+	shell_print(sh, "pixels: %04x %04x %04x %04x", p0, p1, p2, p3);
+#endif
 	return 0;
 }
 
@@ -336,7 +745,12 @@ static int cmd_clear(const struct shell *sh, size_t argc, char **argv)
 SHELL_STATIC_SUBCMD_SET_CREATE(display_test_cmds,
 	SHELL_CMD(info, NULL, "Show display capabilities", cmd_info),
 	SHELL_CMD(stats, NULL, "Show VSYNC/frame counters", cmd_stats),
-	SHELL_CMD(bars, NULL, "Draw RGB565 colour bars", cmd_bars),
+	SHELL_CMD(bars, NULL, "Draw colour bars", cmd_bars),
+	SHELL_CMD(gradient, NULL, "Draw gray and hue gradients", cmd_gradient),
+	SHELL_CMD_ARG(dither, NULL, "TCON dither: dither [on|off]",
+		      cmd_dither, 1, 1),
+	SHELL_CMD_ARG(scale, NULL, "DEFE scaling test: scale [yuyv] [width height]",
+		      cmd_scale, 1, 3),
 	SHELL_CMD(partial, NULL, "Write 64x64 partial updates", cmd_partial),
 	SHELL_CMD_ARG(solid, NULL, "Fill with RGB565: solid <hex>", cmd_solid, 2, 0),
 	SHELL_CMD_ARG(color, NULL, "Fill with RGB: color <r> <g> <b>", cmd_color, 4, 0),
@@ -356,18 +770,27 @@ SHELL_CMD_REGISTER(display_test, &display_test_cmds,
 int main(void)
 {
 	printk("Suniv RGB display test\n");
-	printk("Commands: display_test info|stats|bars|partial|solid|color|brightness|blank|stress|read|clear\n");
+	printk("Commands: display_test info|stats|bars|gradient|dither|scale|partial|solid|color|brightness|blank|stress|read|clear\n");
 
 	if (!device_is_ready(display)) {
 		printk("display is not ready\n");
 		return 0;
 	}
+#if HAS_BACKLIGHT
 	/* Zephyr display drivers start blanked.  Keep it blanked while the
 	 * initial frame is written so content retention can be checked. */
-	for (size_t i = 0U; i < ARRAY_SIZE(pattern); i++) {
-		pattern[i] = 0x0000U;
-	}
+	memset(pattern, 0, sizeof(pattern));
 	(void)write_full_frame();
 	printk("black frame written while blanked; use display_test blank off\n");
+#else
+	/* The backlight is hardwired on, so the panel is already lit: draw the
+	 * colour bars and unblank immediately to give a visible boot frame. */
+	fill_bars();
+	if (write_full_frame() != 0 || display_blanking_off(display) != 0) {
+		printk("initial colour bars failed; use display_test bars\n");
+	} else {
+		printk("colour bars shown\n");
+	}
+#endif
 	return 0;
 }

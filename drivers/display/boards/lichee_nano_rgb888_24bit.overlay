@@ -1,0 +1,39 @@
+/*
+ * Optional true 24-bit RGB888 route for the Lichee Nano.
+ *
+ * The 24-bit bus uses PD0..PD17 (LCD_D2..D7, D10..D15, D18..D23) plus
+ * PE0..PE5 function 3 (LCD_D0/D1, D8/D9, D16/D17).  PE0/PE1 are the UART0
+ * console pins and PE2 is the USB OTG ID detect pin, so this overlay
+ * disables uart0 and moves the console to UART1 (PA2 = RX, PA3 = TX).
+ * Unplug the UART0 CH340 cable while this image runs: the adapter's TX
+ * would otherwise drive PE0 against the LCD data output.
+ *
+ * The Nano LCD connector is 18-bit and samples D2..D23 only, so the visible
+ * colours stay the same; the six PE lines matter only with a true 24-bit
+ * panel.  Use this only for the 24-bit test, not for normal Nano images.
+ *
+ * Build with:
+ *   -DEXTRA_DTC_OVERLAY_FILE=$PWD/zephyr-suniv-examples/drivers/display/boards/lichee_nano_rgb888_24bit.overlay
+ */
+
+/ {
+	chosen {
+		zephyr,console = &uart1;
+		zephyr,shell-uart = &uart1;
+	};
+};
+
+&uart0 {
+	status = "disabled";
+};
+
+&uart1 {
+	status = "okay";
+};
+
+&display {
+	pinctrl-0 = <&lcd_rgb888_pins>;
+	pinctrl-names = "default";
+	framebuffer-format = "rgb888";
+	panel-format = "rgb888";
+};

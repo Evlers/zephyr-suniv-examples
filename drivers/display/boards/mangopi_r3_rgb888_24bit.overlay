@@ -1,0 +1,23 @@
+/*
+ * Optional true 24-bit RGB888 route for MangoPi R3.
+ *
+ * This is a build/hardware template: it uses the 24-bit pin group
+ * (PD0..PD17 + PE0..PE5 function 3) and disables TCON dithering.  The R3
+ * LCD connector may not route the six PE signals, and the group conflicts
+ * with TWI0 on PD0/PD12, so i2c0 (NS2009 touch and the stashed camera) is
+ * disabled here.  Do not use this overlay together with touch/camera.
+ *
+ * Build with:
+ *   -DEXTRA_DTC_OVERLAY_FILE=$PWD/zephyr-suniv-examples/drivers/display/boards/mangopi_r3_rgb888_24bit.overlay
+ */
+
+&i2c0 {
+	status = "disabled";
+};
+
+&display {
+	pinctrl-0 = <&lcd_rgb888_pins>;
+	pinctrl-names = "default";
+	framebuffer-format = "rgb888";
+	panel-format = "rgb888";
+};

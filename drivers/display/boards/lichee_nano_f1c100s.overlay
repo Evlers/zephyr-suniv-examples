@@ -1,0 +1,45 @@
+/*
+ * Lichee Nano display: 480x272 RGB666 panel on the 18-bit LCD connector.
+ *
+ * The board devicetree only describes the connector pin groups
+ * (lcd_rgb666_pins / lcd_rgb888_pins); the panel timing and bus formats
+ * live here so the board stays panel-agnostic.
+ *
+ * Timing: 9 MHz pixel clock, H = 480 + 2 + 41 + 2 = 525 clocks,
+ * V = 272 + 2 + 10 + 2 = 286 lines, ~59.94 Hz.  Adjust the porches and
+ * the four polarity properties to the actual panel datasheet.
+ */
+
+/ {
+	chosen {
+		zephyr,display = &display;
+	};
+};
+
+&display {
+	status = "okay";
+	pinctrl-0 = <&lcd_rgb666_pins>;
+	pinctrl-names = "default";
+	width = <480>;
+	height = <272>;
+	pixel-clock = <9000000>;
+	hsync-pulse-width = <41>;
+	hsync-back-porch = <2>;
+	hsync-front-porch = <2>;
+	vsync-pulse-width = <10>;
+	vsync-back-porch = <2>;
+	vsync-front-porch = <2>;
+	hsync-active-low;
+	vsync-active-low;
+	de-active-high;
+	pixelclk-active-falling;
+	panel-format = "rgb666";
+	framebuffer-format = "rgb888";
+	/*
+	 * Dedicated DDMA channel 4 for full-frame display copies.  NDMA 0/1
+	 * are SPI0 RX/TX and NDMA 2/3 are codec TX/RX; the display sample has
+	 * no other DMA consumer on this board.
+	 */
+	dmas = <&dma 4>;
+	dma-names = "copy";
+};
