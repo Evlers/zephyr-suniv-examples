@@ -1,4 +1,8 @@
 /*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * MangoPi R3 display: 480x272 RGB565 panel on the 16-bit LCD connector.
  *
  * The board devicetree only describes the connector pin groups

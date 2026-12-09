@@ -1,12 +1,14 @@
 /*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * Minimal read-only FAT16/FAT32 reader for the USB host MSC sample.
  *
  * The reader is deliberately independent of Zephyr's filesystem stack: the
  * workspace does not currently build the ELM FatFS module, and the sample
  * only needs to enumerate a directory and read a file from a USB flash drive.
  * All accesses go through usbh_msc_read_blocks(); nothing is written.
- *
- * SPDX-License-Identifier: Apache-2.0
  */
 
 #ifndef FAT_READ_H_

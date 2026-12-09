@@ -2,6 +2,8 @@
  * Copyright (c) 2026 Evlers
  *
  * SPDX-License-Identifier: Apache-2.0
+ *
+ * Minimal suniv application entry point.
  */
 
 #include <zephyr/kernel.h>

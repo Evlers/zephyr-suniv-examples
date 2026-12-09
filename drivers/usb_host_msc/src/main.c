@@ -1,4 +1,8 @@
 /*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * MangoPi R3 USB host mass storage (U disk) example.
  *
  * The suniv MUSB controller is switched to the A-device (host) role and the
@@ -13,8 +17,6 @@
  * Board power: the J2 VBUS pin is tied to VCCIN on the MangoPi R3, so the
  * board must be powered from the console USB port (J3) or a 5 V input while
  * the U disk is attached to J2. Verify 5 V on J2 VBUS before plugging a drive.
- *
- * SPDX-License-Identifier: Apache-2.0
  */
 
 #include <zephyr/device.h>

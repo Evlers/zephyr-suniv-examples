@@ -1,4 +1,8 @@
 /*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * MangoPi R3 USB OTG vendor-defined HID example.
  *
  * The device enumerates as a non-boot HID device with one vendor-defined
@@ -24,8 +28,6 @@
  *
  *   hid status
  *   hid send [seed]
- *
- * SPDX-License-Identifier: Apache-2.0
  */
 
 #include <zephyr/kernel.h>

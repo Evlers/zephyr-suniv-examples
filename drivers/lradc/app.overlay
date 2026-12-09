@@ -1,3 +1,11 @@
+/*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * LRADC devicetree overlay.
+ */
+
 #include <zephyr/dt-bindings/adc/adc.h>
 
 / {

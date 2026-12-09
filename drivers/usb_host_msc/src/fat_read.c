@@ -1,7 +1,9 @@
 /*
- * Minimal read-only FAT16/FAT32 reader. See fat_read.h for scope.
+ * Copyright (c) 2026 Evlers
  *
  * SPDX-License-Identifier: Apache-2.0
+ *
+ * Minimal read-only FAT16/FAT32 reader. See fat_read.h for scope.
  */
 
 #include "fat_read.h"

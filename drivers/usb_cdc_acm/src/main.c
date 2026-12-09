@@ -1,12 +1,14 @@
 /*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * MangoPi R3 USB OTG CDC ACM echo.
  *
  * The device enumerates as a CDC ACM serial port on the micro-USB connector
  * J2 (SoC USB_DP/USB_DM). Opening the port asserts DTR, at which point the
  * sample sends a banner and echoes every byte received from the host back to
  * it. This exercises enumeration, the control endpoint, bulk IN and bulk OUT.
- *
- * SPDX-License-Identifier: Apache-2.0
  */
 
 #include <zephyr/device.h>

@@ -1,4 +1,8 @@
 /*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * The USB controller and PHY nodes live in the suniv SoC devicetree with
  * status = "disabled". The sample enables them and declares the dedicated
  * RAM disk that backs the mass storage logical unit.

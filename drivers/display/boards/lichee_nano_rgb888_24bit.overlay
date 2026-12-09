@@ -1,4 +1,8 @@
 /*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * Optional true 24-bit RGB888 route for the Lichee Nano.
  *
  * The 24-bit bus uses PD0..PD17 (LCD_D2..D7, D10..D15, D18..D23) plus

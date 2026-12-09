@@ -2,10 +2,8 @@
  * Copyright (c) 2026 Evlers
  *
  * SPDX-License-Identifier: Apache-2.0
- */
-
-/*
- * SD card bring-up test for the suniv SDC0 TF slot (MangoPi R3 / Evlers Reel).
+ *
+ * SD/MMC card bring-up test for the suniv SDC0 TF slot.
  *
  * Reads the card identity sectors, verifies repeated multi-block reads, and
  * writes a pattern to the last sector before restoring the original data.

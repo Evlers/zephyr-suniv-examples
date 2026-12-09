@@ -1,4 +1,8 @@
 /*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * Reuse the suniv MUSB controller node with the host-mode driver. The UDC
  * driver must be disabled in Kconfig; the two roles share the controller and
  * the PHY.

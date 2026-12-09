@@ -1,4 +1,8 @@
 /*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * MangoPi R3 USB OTG mass storage example.
  *
  * The device exposes one SCSI logical unit backed by a dedicated 4 MiB RAM
@@ -18,8 +22,6 @@
  * (N * 37 + 11) & 0xff. A host writes the same pattern to a range, reads it
  * back, and runs "msc verify" to prove that the host-to-device direction and
  * the device-to-host direction both work.
- *
- * SPDX-License-Identifier: Apache-2.0
  */
 
 #include <zephyr/kernel.h>
