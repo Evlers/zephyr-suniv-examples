@@ -26,9 +26,7 @@
 #define DISPLAY_NODE DT_CHOSEN(zephyr_display)
 #define PANEL_WIDTH  ((size_t)DT_PROP(DISPLAY_NODE, width))
 #define PANEL_HEIGHT ((size_t)DT_PROP(DISPLAY_NODE, height))
-#define FRAMEBUFFER_RGB888 \
-	(DT_ENUM_IDX_OR(DISPLAY_NODE, framebuffer_format, 0) == 1)
-#define BYTES_PER_PIXEL (FRAMEBUFFER_RGB888 ? 3U : 2U)
+#define BYTES_PER_PIXEL (2U + DT_ENUM_IDX_OR(DISPLAY_NODE, framebuffer_format, 0))
 #define PANEL_BYTES  (PANEL_WIDTH * PANEL_HEIGHT * BYTES_PER_PIXEL)
 
 /* Boards with a software-controlled backlight keep the panel dark until the
@@ -39,6 +37,16 @@
 static const struct device *const display = DEVICE_DT_GET(DT_CHOSEN(zephyr_display));
 static uint8_t pattern[PANEL_BYTES] __aligned(32);
 static uint8_t tile[64 * 64 * BYTES_PER_PIXEL] __aligned(32);
+
+#define OVERLAY_WIDTH  200U
+#define OVERLAY_HEIGHT 200U
+static uint8_t overlay_buf[OVERLAY_WIDTH * OVERLAY_HEIGHT * 4U] __aligned(32);
+static uint8_t overlay_buf2[OVERLAY_WIDTH * OVERLAY_HEIGHT * 4U] __aligned(32);
+static uint8_t overlay_rgb565[OVERLAY_WIDTH * OVERLAY_HEIGHT * 2U] __aligned(32);
+#define OVERLAY_STRIDE 240U
+static uint8_t overlay_padded[OVERLAY_STRIDE * OVERLAY_HEIGHT * 2U] __aligned(32);
+static uint8_t overlay_rgb888[OVERLAY_WIDTH * OVERLAY_HEIGHT * 3U] __aligned(32);
+static uint8_t overlay_xrgb8888[OVERLAY_WIDTH * OVERLAY_HEIGHT * 4U] __aligned(32);
 
 /*
  * Source frames for the DEFE scaling test.  The frontend reads a YUYV source
@@ -63,18 +71,30 @@ static uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b)
 
 static void set_pixel(uint8_t *dst, size_t index, uint8_t r, uint8_t g, uint8_t b)
 {
-#if FRAMEBUFFER_RGB888
-	/* Zephyr PIXEL_FORMAT_RGB_888 stores B, G, R in memory on
-	 * little-endian targets (word order is R, G, B). */
-	dst[index * 3U + 0U] = b;
-	dst[index * 3U + 1U] = g;
-	dst[index * 3U + 2U] = r;
+#if BYTES_PER_PIXEL >= 3
+	dst[index * BYTES_PER_PIXEL + 0U] = b;
+	dst[index * BYTES_PER_PIXEL + 1U] = g;
+	dst[index * BYTES_PER_PIXEL + 2U] = r;
+#if BYTES_PER_PIXEL == 4
+	dst[index * BYTES_PER_PIXEL + 3U] = 0xff;
+#endif
 #else
 	uint16_t color = rgb565(r, g, b);
 
 	memcpy(&dst[index * 2U], &color, sizeof(color));
 #endif
 }
+
+#if BYTES_PER_PIXEL == 4
+static void set_pixel_argb(uint8_t *dst, size_t index, uint8_t r, uint8_t g,
+			   uint8_t b, uint8_t a)
+{
+	dst[index * 4U + 0U] = b;
+	dst[index * 4U + 1U] = g;
+	dst[index * 4U + 2U] = r;
+	dst[index * 4U + 3U] = a;
+}
+#endif
 
 static void fill_rgb(uint8_t *dst, size_t count, uint8_t r, uint8_t g, uint8_t b)
 {
@@ -180,7 +200,8 @@ static int cmd_info(const struct shell *sh, size_t argc, char **argv)
 	shell_print(sh, "device: %s", display->name);
 	shell_print(sh, "resolution: %ux%u format: %s",
 		    caps.x_resolution, caps.y_resolution,
-		    FRAMEBUFFER_RGB888 ? "RGB888" : "RGB565");
+		    caps.current_pixel_format == PIXEL_FORMAT_ARGB_8888 ? "ARGB8888" :
+		    caps.current_pixel_format == PIXEL_FORMAT_RGB_888 ? "RGB888" : "RGB565");
 	shell_print(sh, "framebuffer: %p", display_get_framebuffer(display));
 	return 0;
 }
@@ -491,7 +512,7 @@ static int cmd_scale(const struct shell *sh, size_t argc, char **argv)
 	}
 	if (!yuyv && src_w == (unsigned long)PANEL_WIDTH &&
 	    src_h == (unsigned long)PANEL_HEIGHT) {
-#if FRAMEBUFFER_RGB888
+#if BYTES_PER_PIXEL != 2
 		shell_print(sh, "note: source equals panel; RGB565 source goes through DEFE");
 #else
 		shell_print(sh, "note: source equals panel; RGB565 uses the 1:1 path, not DEFE");
@@ -593,6 +614,481 @@ static int cmd_color(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
+/*
+ * ARGB pixel-alpha test: five equal vertical stripes in one RGB colour with
+ * A = 0x00, 0x40, 0x80, 0xc0, 0xff.  The framebuffer readback proves the A
+ * byte reached memory; the visible result proves whether DEBE blends it.
+ */
+static int cmd_alpha(const struct shell *sh, size_t argc, char **argv)
+{
+#if BYTES_PER_PIXEL == 4
+	static const uint8_t alphas[] = { 0x00, 0x40, 0x80, 0xc0, 0xff };
+	int ret;
+
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+
+	for (size_t y = 0U; y < PANEL_HEIGHT; y++) {
+		for (size_t x = 0U; x < PANEL_WIDTH; x++) {
+			size_t stripe = (x * ARRAY_SIZE(alphas)) / PANEL_WIDTH;
+
+			set_pixel_argb(pattern, y * PANEL_WIDTH + x, 255U, 0U, 0U,
+				       alphas[stripe]);
+		}
+	}
+
+	ret = write_full_frame();
+	if (ret != 0) {
+		shell_error(sh, "display_write failed: %d", ret);
+		return ret;
+	}
+
+	ret = display_blanking_off(display);
+	if (ret != 0) {
+		shell_error(sh, "blanking off failed: %d", ret);
+		return ret;
+	}
+	k_msleep(20);
+
+	for (size_t i = 0U; i < ARRAY_SIZE(alphas); i++) {
+		struct display_buffer_descriptor desc = {
+			.buf_size = 4U,
+			.width = 1U,
+			.height = 1U,
+			.pitch = 1U,
+			.frame_incomplete = false,
+		};
+		uint16_t x = (uint16_t)((i * PANEL_WIDTH) / ARRAY_SIZE(alphas) +
+					PANEL_WIDTH / 10U);
+		uint8_t pixel[4];
+		uint32_t word;
+
+		ret = display_read(display, x, 0U, &desc, pixel);
+		if (ret != 0) {
+			shell_error(sh, "read back at x=%u failed: %d", x, ret);
+			return ret;
+		}
+		memcpy(&word, pixel, sizeof(word));
+		shell_print(sh, "stripe %u x=%u A=0x%02x framebuffer=0x%08x", i, x,
+			    alphas[i], (unsigned int)word);
+	}
+
+	shell_print(sh, "stripes are RGB(255,0,0), A=00/40/80/c0/ff left to right");
+	shell_print(sh, "pixel alpha blended: brightness rises 0..255; ignored: "
+		    "all stripes look identical");
+	return 0;
+#else
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+	shell_error(sh, "alpha test needs framebuffer-format = \"argb8888\"");
+	return -ENOTSUP;
+#endif
+}
+
+static int cmd_global_alpha(const struct shell *sh, size_t argc, char **argv)
+{
+	uint8_t alpha = 0U;
+	int ret;
+
+	if (argc == 1U) {
+		bool enabled = suniv_display_get_global_alpha(display, &alpha);
+
+		shell_print(sh, "global alpha %s, value %u",
+			    enabled ? "on" : "off", alpha);
+		return 0;
+	}
+
+	/* The test needs a running scanout: DEBE register loads only complete
+	 * while the controller is scanning. */
+	ret = display_blanking_off(display);
+	if (ret != 0) {
+		shell_error(sh, "blanking off failed: %d", ret);
+		return ret;
+	}
+
+	if (strcmp(argv[1], "off") == 0) {
+		ret = suniv_display_set_global_alpha(display, false, 255U);
+		if (ret != 0) {
+			shell_error(sh, "global alpha off failed: %d", ret);
+			return ret;
+		}
+		shell_print(sh, "global alpha off (layer opaque)");
+		return 0;
+	}
+
+	char *end = NULL;
+	unsigned long value = strtoul(argv[1], &end, 10);
+
+	if (end == argv[1] || *end != '\0' || value > 255UL) {
+		shell_error(sh, "usage: display_test global_alpha [0..255|off]");
+		return -EINVAL;
+	}
+
+	ret = suniv_display_set_global_alpha(display, true, (uint8_t)value);
+	if (ret != 0) {
+		shell_error(sh, "global alpha set failed: %d", ret);
+		return ret;
+	}
+
+	shell_print(sh, "global alpha on, value %lu (255 opaque, 0 backcolor)",
+		    value);
+	return 0;
+}
+
+static void fill_overlay_solid(uint8_t *buf, uint8_t alpha)
+{
+	for (size_t i = 0U; i < OVERLAY_WIDTH * OVERLAY_HEIGHT; i++) {
+		buf[i * 4U + 0U] = 0U;
+		buf[i * 4U + 1U] = 0U;
+		buf[i * 4U + 2U] = 0U;
+		buf[i * 4U + 3U] = alpha;
+	}
+}
+
+static void fill_overlay_rgb888(void)
+{
+	for (size_t y = 0U; y < OVERLAY_HEIGHT; y++) {
+		for (size_t x = 0U; x < OVERLAY_WIDTH; x++) {
+			size_t index = (y * OVERLAY_WIDTH + x) * 3U;
+			bool border = x < 4U || y < 4U ||
+				      x >= OVERLAY_WIDTH - 4U ||
+				      y >= OVERLAY_HEIGHT - 4U;
+			uint8_t value = border ? 0xffU : 0x00U;
+
+			/* B, G, R; black interior, white border. */
+			overlay_rgb888[index + 0U] = value;
+			overlay_rgb888[index + 1U] = value;
+			overlay_rgb888[index + 2U] = value;
+		}
+	}
+}
+
+static void fill_overlay_xrgb8888(void)
+{
+	for (size_t y = 0U; y < OVERLAY_HEIGHT; y++) {
+		for (size_t x = 0U; x < OVERLAY_WIDTH; x++) {
+			size_t index = (y * OVERLAY_WIDTH + x) * 4U;
+			bool border = x < 4U || y < 4U ||
+				      x >= OVERLAY_WIDTH - 4U ||
+				      y >= OVERLAY_HEIGHT - 4U;
+			uint8_t value = border ? 0x00U : 0xffU;
+
+			/* B, G, R, X; white interior, black border. */
+			overlay_xrgb8888[index + 0U] = value;
+			overlay_xrgb8888[index + 1U] = value;
+			overlay_xrgb8888[index + 2U] = value;
+			overlay_xrgb8888[index + 3U] = 0U;
+		}
+	}
+}
+
+static void fill_overlay_padded(void)
+{
+	for (size_t y = 0U; y < OVERLAY_HEIGHT; y++) {
+		for (size_t x = 0U; x < OVERLAY_STRIDE; x++) {
+			uint16_t color;
+
+			if (x >= OVERLAY_WIDTH) {
+				color = 0xf800U; /* red padding must never be visible */
+			} else if (x < 4U || y < 4U ||
+				   x >= OVERLAY_WIDTH - 4U ||
+				   y >= OVERLAY_HEIGHT - 4U) {
+				color = 0xffffU;
+			} else {
+				color = 0x0000U;
+			}
+
+			memcpy(&overlay_padded[(y * OVERLAY_STRIDE + x) * 2U],
+			       &color, sizeof(color));
+		}
+	}
+}
+
+static void fill_overlay_rgb565(void)
+{
+	for (size_t y = 0U; y < OVERLAY_HEIGHT; y++) {
+		for (size_t x = 0U; x < OVERLAY_WIDTH; x++) {
+			uint16_t color = (x < 4U || y < 4U ||
+					  x >= OVERLAY_WIDTH - 4U ||
+					  y >= OVERLAY_HEIGHT - 4U) ?
+						 0xffffU : 0x0000U;
+
+			memcpy(&overlay_rgb565[(y * OVERLAY_WIDTH + x) * 2U],
+			       &color, sizeof(color));
+		}
+	}
+}
+
+static void fill_overlay(void)
+{
+	for (size_t y = 0U; y < OVERLAY_HEIGHT; y++) {
+		for (size_t x = 0U; x < OVERLAY_WIDTH; x++) {
+			size_t index = (y * OVERLAY_WIDTH + x) * 4U;
+			uint8_t alpha = (uint8_t)((x * 255U) /
+						  (OVERLAY_WIDTH - 1U));
+
+			/* B, G, R, A: black with a left-to-right alpha ramp. */
+			overlay_buf[index + 0U] = 0U;
+			overlay_buf[index + 1U] = 0U;
+			overlay_buf[index + 2U] = 0U;
+			overlay_buf[index + 3U] = alpha;
+		}
+	}
+}
+
+static int overlay_apply(const struct shell *sh, uint8_t plane, uint16_t x,
+			 uint16_t y, uint8_t priority, bool enable,
+			 const void *framebuffer)
+{
+	struct suniv_display_plane_cfg cfg = {
+		.framebuffer = framebuffer,
+		.x = x,
+		.y = y,
+		.width = OVERLAY_WIDTH,
+		.height = OVERLAY_HEIGHT,
+		.stride_px = OVERLAY_WIDTH,
+		.format = PIXEL_FORMAT_ARGB_8888,
+		.global_alpha = 255U,
+		.alpha_enable = false,
+		.priority = priority,
+		.enable = enable,
+	};
+	int ret;
+
+	ret = suniv_display_plane_configure(display, plane, &cfg);
+	if (ret != 0) {
+		shell_error(sh, "plane %u configure failed: %d", plane, ret);
+		return ret;
+	}
+
+	if (enable) {
+		shell_print(sh, "LAYER%u overlay on: black at %ux%u+%u+%u",
+			    plane, OVERLAY_WIDTH, OVERLAY_HEIGHT, x, y);
+	} else {
+		shell_print(sh, "LAYER%u overlay off", plane);
+	}
+	return 0;
+}
+
+static int overlay_show_background(const struct shell *sh)
+{
+	int ret;
+
+	fill_overlay();
+	fill_bars();
+	ret = write_full_frame();
+	if (ret != 0) {
+		shell_error(sh, "background write failed: %d", ret);
+		return ret;
+	}
+
+	ret = display_blanking_off(display);
+	if (ret != 0) {
+		shell_error(sh, "blanking off failed: %d", ret);
+	}
+
+	return ret;
+}
+
+static int cmd_overlay(const struct shell *sh, size_t argc, char **argv)
+{
+	static const struct {
+		uint16_t x;
+		uint16_t y;
+		uint8_t priority;
+	} multi[] = {
+		{ 20U, 100U, 1U },
+		{ 260U, 100U, 2U },
+		{ 140U, 400U, 3U },
+	};
+	uint32_t plane;
+	int ret;
+
+	if (argc == 2U && (strcmp(argv[1], "rgb888") == 0 ||
+			  strcmp(argv[1], "xrgb8888") == 0)) {
+		bool rgb888 = strcmp(argv[1], "rgb888") == 0;
+		struct suniv_display_plane_cfg cfg = {
+			.framebuffer = rgb888 ? overlay_rgb888 : overlay_xrgb8888,
+			.x = (uint16_t)((PANEL_WIDTH - OVERLAY_WIDTH) / 2U),
+			.y = (uint16_t)((PANEL_HEIGHT - OVERLAY_HEIGHT) / 2U),
+			.width = OVERLAY_WIDTH,
+			.height = OVERLAY_HEIGHT,
+			.stride_px = OVERLAY_WIDTH,
+			.format = rgb888 ? PIXEL_FORMAT_RGB_888 :
+					   PIXEL_FORMAT_XRGB_8888,
+			.global_alpha = 255U,
+			.alpha_enable = false,
+			.priority = 1U,
+			.enable = true,
+		};
+
+		ret = overlay_show_background(sh);
+		if (ret != 0) {
+			return ret;
+		}
+		if (rgb888) {
+			fill_overlay_rgb888();
+		} else {
+			fill_overlay_xrgb8888();
+		}
+		ret = suniv_display_plane_configure(display, 1U, &cfg);
+		if (ret != 0) {
+			shell_error(sh, "%s plane configure failed: %d",
+				    argv[1], ret);
+			return ret;
+		}
+		shell_print(sh, "LAYER1 %s plane at %ux%u+%u+%u", argv[1],
+			    OVERLAY_WIDTH, OVERLAY_HEIGHT, cfg.x, cfg.y);
+		return 0;
+	}
+
+	if (argc == 2U && strcmp(argv[1], "stride") == 0) {
+		struct suniv_display_plane_cfg cfg = {
+			.framebuffer = overlay_padded,
+			.x = (uint16_t)((PANEL_WIDTH - OVERLAY_WIDTH) / 2U),
+			.y = (uint16_t)((PANEL_HEIGHT - OVERLAY_HEIGHT) / 2U),
+			.width = OVERLAY_WIDTH,
+			.height = OVERLAY_HEIGHT,
+			.stride_px = OVERLAY_STRIDE,
+			.format = PIXEL_FORMAT_RGB_565,
+			.global_alpha = 255U,
+			.alpha_enable = false,
+			.priority = 1U,
+			.enable = true,
+		};
+
+		ret = overlay_show_background(sh);
+		if (ret != 0) {
+			return ret;
+		}
+		fill_overlay_padded();
+		ret = suniv_display_plane_configure(display, 1U, &cfg);
+		if (ret != 0) {
+			shell_error(sh, "padded plane configure failed: %d", ret);
+			return ret;
+		}
+		shell_print(sh, "LAYER1 RGB565 stride %u for width %u; red padding "
+			    "must not appear", OVERLAY_STRIDE, OVERLAY_WIDTH);
+		return 0;
+	}
+
+	if (argc == 2U && strcmp(argv[1], "rgb565") == 0) {
+		struct suniv_display_plane_cfg cfg = {
+			.framebuffer = overlay_rgb565,
+			.x = (uint16_t)((PANEL_WIDTH - OVERLAY_WIDTH) / 2U),
+			.y = (uint16_t)((PANEL_HEIGHT - OVERLAY_HEIGHT) / 2U),
+			.width = OVERLAY_WIDTH,
+			.height = OVERLAY_HEIGHT,
+			.stride_px = OVERLAY_WIDTH,
+			.format = PIXEL_FORMAT_RGB_565,
+			.global_alpha = 128U,
+			.alpha_enable = true,
+			.priority = 1U,
+			.enable = true,
+		};
+
+		ret = overlay_show_background(sh);
+		if (ret != 0) {
+			return ret;
+		}
+		fill_overlay_rgb565();
+		ret = suniv_display_plane_configure(display, 1U, &cfg);
+		if (ret != 0) {
+			shell_error(sh, "RGB565 plane configure failed: %d", ret);
+			return ret;
+		}
+		shell_print(sh, "LAYER1 RGB565 black/white border + global alpha "
+			    "128 at %ux%u+%u+%u", OVERLAY_WIDTH, OVERLAY_HEIGHT,
+			    cfg.x, cfg.y);
+		return 0;
+	}
+
+	if (argc == 2U && strcmp(argv[1], "priority") == 0) {
+		/* Two overlapping planes: the higher-priority one (A=64) must win
+		 * in the overlap and show the colour bars through it, while the
+		 * lower-priority A=255 plane stays opaque elsewhere. */
+		ret = overlay_show_background(sh);
+		if (ret != 0) {
+			return ret;
+		}
+		fill_overlay_solid(overlay_buf, 255U);
+		fill_overlay_solid(overlay_buf2, 64U);
+		ret = overlay_apply(sh, 1U, 100U, 250U, 1U, true, overlay_buf);
+		if (ret != 0) {
+			return ret;
+		}
+		ret = overlay_apply(sh, 2U, 180U, 330U, 2U, true, overlay_buf2);
+		if (ret != 0) {
+			return ret;
+		}
+		shell_print(sh, "overlap 180..300 x 330..450 should be lighter "
+			    "(plane 2 priority 2 wins)");
+		return 0;
+	}
+
+	if (argc == 2U && strcmp(argv[1], "multi") == 0) {
+		ret = overlay_show_background(sh);
+		if (ret != 0) {
+			return ret;
+		}
+		for (size_t i = 0U; i < ARRAY_SIZE(multi); i++) {
+			ret = overlay_apply(sh, (uint8_t)(i + 1U), multi[i].x,
+					    multi[i].y, multi[i].priority, true,
+					    overlay_buf);
+			if (ret != 0) {
+				return ret;
+			}
+		}
+		shell_print(sh, "three planes enabled with alpha ramp 0..255; "
+			    "overlapping regions use the higher priority layer");
+		return 0;
+	}
+
+	if (argc < 2U || argc > 3U ||
+	    (strcmp(argv[1], "on") != 0 && strcmp(argv[1], "off") != 0)) {
+		shell_error(sh, "usage: display_test overlay <on|off> [1..3]"
+			    " | overlay multi | overlay off all");
+		return -EINVAL;
+	}
+
+	if (argc == 3U && strcmp(argv[2], "all") == 0 &&
+	    strcmp(argv[1], "off") == 0) {
+		for (uint8_t p = 1U; p <= 3U; p++) {
+			ret = overlay_apply(sh, p, 0U, 0U, 1U, false,
+					    overlay_buf);
+			if (ret != 0) {
+				return ret;
+			}
+		}
+		return 0;
+	}
+
+	plane = 1U;
+	if (argc == 3U) {
+		char *end = NULL;
+		unsigned long value = strtoul(argv[2], &end, 10);
+
+		if (end == argv[2] || *end != '\0' || value < 1UL || value > 3UL) {
+			shell_error(sh, "plane must be 1..3 or all");
+			return -EINVAL;
+		}
+		plane = (uint32_t)value;
+	}
+
+	if (strcmp(argv[1], "on") == 0) {
+		ret = overlay_show_background(sh);
+		if (ret != 0) {
+			return ret;
+		}
+	}
+
+	return overlay_apply(sh, (uint8_t)plane,
+			     (uint16_t)((PANEL_WIDTH - OVERLAY_WIDTH) / 2U),
+			     (uint16_t)((PANEL_HEIGHT - OVERLAY_HEIGHT) / 2U),
+			     (uint8_t)plane, strcmp(argv[1], "on") == 0,
+			     overlay_buf);
+}
+
 static int cmd_brightness(const struct shell *sh, size_t argc, char **argv)
 {
 	char *end = NULL;
@@ -683,7 +1179,12 @@ static int cmd_read(const struct shell *sh, size_t argc, char **argv)
 		shell_error(sh, "read failed: %d", ret);
 		return ret;
 	}
-#if FRAMEBUFFER_RGB888
+#if BYTES_PER_PIXEL == 4
+	uint32_t p[4];
+
+	memcpy(p, pixels, sizeof(p));
+	shell_print(sh, "pixels: %08x %08x %08x %08x", p[0], p[1], p[2], p[3]);
+#elif BYTES_PER_PIXEL == 3
 	shell_print(sh, "pixels: %02x%02x%02x %02x%02x%02x %02x%02x%02x %02x%02x%02x",
 		    pixels[2], pixels[1], pixels[0], pixels[5], pixels[4],
 		    pixels[3], pixels[8], pixels[7], pixels[6], pixels[11],
@@ -754,6 +1255,14 @@ SHELL_STATIC_SUBCMD_SET_CREATE(display_test_cmds,
 	SHELL_CMD(partial, NULL, "Write 64x64 partial updates", cmd_partial),
 	SHELL_CMD_ARG(solid, NULL, "Fill with RGB565: solid <hex>", cmd_solid, 2, 0),
 	SHELL_CMD_ARG(color, NULL, "Fill with RGB: color <r> <g> <b>", cmd_color, 4, 0),
+	SHELL_CMD(alpha, NULL, "ARGB pixel-alpha stripes (A=00/40/80/c0/ff)",
+		  cmd_alpha),
+	SHELL_CMD_ARG(global_alpha, NULL,
+		      "Global layer alpha: global_alpha [0..255|off]",
+		      cmd_global_alpha, 1, 1),
+	SHELL_CMD_ARG(overlay, NULL,
+		      "Black overlay: overlay <on|off> [1..3] | off all | multi",
+		      cmd_overlay, 2, 1),
 	SHELL_CMD_ARG(brightness, NULL, "Set brightness: brightness <0..255>",
 		      cmd_brightness, 2, 0),
 	SHELL_CMD_ARG(blank, NULL, "Blanking: blank <on|off>", cmd_blank, 2, 0),
@@ -770,7 +1279,9 @@ SHELL_CMD_REGISTER(display_test, &display_test_cmds,
 int main(void)
 {
 	printk("Suniv RGB display test\n");
-	printk("Commands: display_test info|stats|bars|gradient|dither|scale|partial|solid|color|brightness|blank|stress|read|clear\n");
+	printk("Commands: display_test info|stats|bars|gradient|dither|scale|"
+	       "partial|solid|color|alpha|global_alpha|overlay|brightness|blank|"
+	       "stress|read|clear\n");
 
 	if (!device_is_ready(display)) {
 		printk("display is not ready\n");

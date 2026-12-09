@@ -45,6 +45,25 @@ R3/Nano 的面板时序、`panel-format`/`framebuffer-format` 和
 `chosen zephyr,display` 由示例自带的 `boards/<board>_<qualifier>.overlay`
 提供，构建时自动应用；适配仓库的板级 DTS 只保留 LCD 连接器的引脚组。
 
+## 扩展功能
+
+- **32 位帧缓冲**：Evlers Reel 板级 `framebuffer-format = "argb8888"`，DEBE
+  LAYER0 使用 FBF `0xa`；面板总线仍是 RGB565，由 TCON 降位。480×800 每行
+  1920 字节，双缓冲共 3,072,000 字节。
+- **逐像素 alpha**：ARGB8888 的 A 字节由 DEBE Alpha Blender 使用；
+  `display_test alpha` 写 5 条 A=00/40/80/c0/ff 的竖条。
+- **整层 alpha**：驱动扩展 `suniv_display_set_global_alpha(dev, enable, alpha)` /
+  `suniv_display_get_global_alpha(dev, &alpha)` 控制 LAYER0 的
+  ATTR0[31:24]/bit0；plane 的整层 alpha 用 `suniv_display_plane_configure()`
+  的 `alpha_enable/global_alpha`。`display_test global_alpha [0..255|off]`
+  是对应 LAYER0 的命令。
+  显示 blanked 时只保存状态，`blanking_off` 时写入并生效。
+- **多层 plane**：驱动扩展 `suniv_display_plane_configure(dev, 1..3, &cfg)`
+  配置 LAYER1..3 的位置、尺寸、stride、格式、整层 alpha 和 priority。
+  plane 使用 pipe 1，LAYER0 使用 pipe 0；`display_test overlay` 系列命令
+  演示单层、多层、优先级、格式和 padding stride。所有 plane 共用 pipe 1，
+  每坐标最多两个 pipe 进入 Alpha Blender。
+
 ## 命令
 
 ```text
@@ -57,6 +76,17 @@ display_test scale [yuyv] [width height]
 display_test partial
 display_test solid f800
 display_test color 255 128 0
+display_test alpha
+display_test global_alpha 128
+display_test global_alpha off
+display_test overlay on 1
+display_test overlay multi
+display_test overlay priority
+display_test overlay rgb565
+display_test overlay rgb888
+display_test overlay xrgb8888
+display_test overlay stride
+display_test overlay off all
 display_test brightness 128
 display_test blank on
 display_test blank off
@@ -82,6 +112,15 @@ display_test clear
 | `display_test partial` | 从左上角开始写 64x64 红色方块，按阶梯向右下排列；超出面板高度时停止。 |
 | `display_test solid f800` | 全屏填充指定 RGB565 颜色（示例 `f800` 为红色）。 |
 | `display_test color 255 128 0` | 全屏填充指定 RGB 颜色（示例为橙色）。 |
+| `display_test alpha` | 5 条 `RGB(255,0,0)` 竖条，A=00/40/80/c0/ff；串口逐条读回帧缓冲。 |
+| `display_test global_alpha [0..255\|off]` | 设置 DEBE LAYER0 整层 alpha；255 不透明，128 半透明，0 只剩 backcolor，`off` 关闭。设置前自动 unblank；无参数打印当前状态。 |
+| `display_test overlay on\|off [1..3\|all]` | 在 LAYER0 彩条上叠加单个 LAYER：200x200 ARGB8888 黑色块，A 从左到右 0→255。缺省 plane 1；`off all` 关闭 1..3。 |
+| `display_test overlay multi` | 同时启用 LAYER1/2/3：三块 200x200 黑色 alpha 渐变，位置 (20,100)/(260,100)/(140,400)，priority 1/2/3。 |
+| `display_test overlay priority` | 两个重叠 plane：LAYER1 黑色 A=255 @(100,250) priority1，LAYER2 黑色 A=64 @(180,330) priority2；用于观察重叠区域的优先级接管行为。 |
+| `display_test overlay rgb565` | LAYER1 扫描 RGB565 帧缓冲：200x200 黑底白色边框，plane 整层 alpha=128；用于 2 字节 plane 格式和 plane global alpha。 |
+| `display_test overlay rgb888` | LAYER1 使用 3 字节 RGB888 缓冲：200x200 黑底白边；验证 RGB888 plane 格式。 |
+| `display_test overlay xrgb8888` | LAYER1 使用 4 字节 XRGB8888 缓冲：200x200 白底黑边，X 字节为 0；验证 XRGB8888 plane 格式。 |
+| `display_test overlay stride` | LAYER1 使用 RGB565 缓冲，stride=240、可见宽=200，padding 填红色；用于验证 stride 寄存器。 |
 | `display_test brightness 128` | 不改画面；调整背光亮度（仅软件背光板，MangoPi R3 背光硬件常亮）。 |
 | `display_test blank on` | 消隐显示；背光关闭（如果由软件控制）。 |
 | `display_test blank off` | 恢复显示和消隐前的最新帧。 |
@@ -93,7 +132,7 @@ display_test clear
 
 - 帧缓冲尺寸由 `chosen { zephyr,display }` 节点的 `width`/`height` 生成，
   不写死面板分辨率。
-- Evlers Reel：480×800 RGB565；屏和背光是整机的一部分，display 节点在
+- Evlers Reel：480×800，ARGB8888 framebuffer + RGB565 面板；屏和背光是整机的一部分，display 节点在
   板级 DTS；面板控制设备在 `POST_KERNEL` 自行初始化，display 节点不引用
   panel；背光使用 PWM1/PE6，初始化时显示消隐，`display_test blank off`
   恢复。
@@ -105,7 +144,7 @@ display_test clear
   面板时序、`panel-format = "rgb666"`、`framebuffer-format = "rgb888"` 和
   DDMA 4；板级 DTS 只保留 `lcd_rgb666_pins`/`lcd_rgb888_pins`（PD0..PD17
   数据、PD18..PD21 时序）。DEBE 使用 RGB888 图层，TCON 做 8→6 dither；
-  该配置已在 Nano 上验证。面板时序和极性按实际屏调整。
+  面板时序和极性按实际屏调整。
 - `framebuffer-format` 由示例 overlay 选择：Nano 为 `rgb888`，R3/Reel
   为 `rgb565`；`bars/solid/color/partial/stress/read` 按当前格式生成或读取。
 - `display_test scale` 的源始终是 RGB565/YUYV，和 `framebuffer-format`
