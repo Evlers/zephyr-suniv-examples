@@ -8,6 +8,11 @@ Driver and application examples for the Allwinner suniv family
 This repository contains example sources, configuration and documentation
 only.
 
+This repository is the `zephyr-suniv-examples` west project of the suniv
+Zephyr workspace. Build the examples from the workspace root; build
+directories live under `build/<name>` at the workspace root, not inside this
+repository.
+
 ## Layout
 
 ```text

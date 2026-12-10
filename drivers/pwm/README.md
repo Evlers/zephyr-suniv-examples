@@ -7,7 +7,7 @@ Evlers Reel 背光 PWM 示例。PWM 通道、周期和极性来自板级 devicet
 
 ```sh
 west build -p always -b evlers_reel/f1c100s \
-    -d zephyr-suniv-examples/build/evlers-reel-pwm \
+    -d build/evlers-reel-pwm \
     zephyr-suniv-examples/drivers/pwm
 ```
 

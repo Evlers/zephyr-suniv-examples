@@ -6,11 +6,10 @@ mode、250 Hz 连续转换，`adc_read()` 返回 `DATA0` 的最新 6-bit 原始�
 ## 构建
 
 ```sh
-source meta/env.sh
 west build -b lichee_nano/f1c100s \
-    -d zephyr-suniv-examples/build/lradc-nano zephyr-suniv-examples/drivers/lradc
+    -d build/lradc-nano zephyr-suniv-examples/drivers/lradc
 west build -b mangopi_r3/f1c200s \
-    -d zephyr-suniv-examples/build/lradc-r3 zephyr-suniv-examples/drivers/lradc
+    -d build/lradc-r3 zephyr-suniv-examples/drivers/lradc
 ```
 
 ## 命令

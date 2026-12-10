@@ -7,7 +7,7 @@ SPI NOR 上的 LittleFS 示例：`FILE_SYSTEM` + `FILE_SYSTEM_LITTLEFS` +
 
 ```sh
 west build -p always -b mangopi_r3/f1c200s \
-    -d zephyr-suniv-examples/build/littlefs \
+    -d build/littlefs \
     zephyr-suniv-examples/applications/littlefs
 ```
 

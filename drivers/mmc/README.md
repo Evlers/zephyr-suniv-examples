@@ -7,12 +7,12 @@ suniv SDC0 SD/MMC 卡示例：初始化、基本读写和大块压力测试。
 ```sh
 # MangoPi R3
 west build -b mangopi_r3/f1c200s \
-    -d zephyr-suniv-examples/build/mmc \
+    -d build/mmc \
     zephyr-suniv-examples/drivers/mmc
 
 # Evlers Reel（4-bit SDC0 + PE4 卡检测）
 west build -b evlers_reel/f1c100s \
-    -d zephyr-suniv-examples/build/evlers-reel-mmc \
+    -d build/evlers-reel-mmc \
     zephyr-suniv-examples/drivers/mmc
 ```
 

@@ -6,7 +6,7 @@ suniv PIO GPIO 示例：PA–PF 六个 bank 的 GPIO API、GPIO shell 和边沿�
 
 ```sh
 west build -p always -b mangopi_r3/f1c200s \
-    -d zephyr-suniv-examples/build/gpio \
+    -d build/gpio \
     zephyr-suniv-examples/drivers/gpio
 ```
 

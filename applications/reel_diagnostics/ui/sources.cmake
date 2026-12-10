@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+
 set(REEL_UI_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/reel_ui.c"
     "${CMAKE_CURRENT_LIST_DIR}/reel_ui_widgets.c"

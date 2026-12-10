@@ -7,7 +7,7 @@ free-running、periodic、one-shot 和单通道相对 alarm。
 
 ```sh
 west build -p always -b mangopi_r3/f1c200s \
-    -d zephyr-suniv-examples/build/counter \
+    -d build/counter \
     zephyr-suniv-examples/drivers/counter
 ```
 

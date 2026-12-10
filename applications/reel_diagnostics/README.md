@@ -8,9 +8,8 @@ Evlers Reel（F1C100S）硬件诊断应用，提供 480×800 LVGL 触控界面�
 基础镜像（显示/背光、触摸、音频、NOR、TF、PMIC、TWI0、DMA、GPIO）：
 
 ```sh
-source meta/env.sh
 west build -p always -b evlers_reel/f1c100s \
-    -d zephyr-suniv-examples/build/reel_diagnostics \
+    -d build/reel_diagnostics \
     zephyr-suniv-examples/applications/reel_diagnostics
 ```
 
@@ -19,14 +18,14 @@ west build -p always -b evlers_reel/f1c100s \
 ```sh
 # device
 west build -p always -b evlers_reel/f1c100s \
-    -d zephyr-suniv-examples/build/reel_diagnostics_usbdev \
+    -d build/reel_diagnostics_usbdev \
     zephyr-suniv-examples/applications/reel_diagnostics -- \
     -DEXTRA_CONF_FILE=usb_device.conf \
     -DEXTRA_DTC_OVERLAY_FILE=boards/usb_device.overlay
 
 # host
 west build -p always -b evlers_reel/f1c100s \
-    -d zephyr-suniv-examples/build/reel_diagnostics_usbhost \
+    -d build/reel_diagnostics_usbhost \
     zephyr-suniv-examples/applications/reel_diagnostics -- \
     -DEXTRA_CONF_FILE=usb_host.conf \
     -DEXTRA_DTC_OVERLAY_FILE=boards/usb_host.overlay

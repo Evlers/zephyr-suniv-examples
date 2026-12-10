@@ -9,34 +9,34 @@ RGB 显示示例。使用 Zephyr 标准 Display API，验证 DEBE 扫描、TCON0
 ```sh
 # 普通显示（Evlers Reel）
 west build -p always -b evlers_reel/f1c100s \
-    -d zephyr-suniv-examples/build/evlers-reel-display \
+    -d build/evlers-reel-display \
     zephyr-suniv-examples/drivers/display
 
 # MangoPi R3，480x272 免初始化 RGB565 面板
 west build -p always -b mangopi_r3/f1c200s \
-    -d zephyr-suniv-examples/build/display-r3 \
+    -d build/display-r3 \
     zephyr-suniv-examples/drivers/display
 
 # Lichee Nano，480x272 RGB666 面板
 west build -p always -b lichee_nano/f1c100s \
-    -d zephyr-suniv-examples/build/lichee-nano-display \
+    -d build/lichee-nano-display \
     zephyr-suniv-examples/drivers/display
 
 # Lichee Nano，24-bit RGB888 路由测试（关闭 uart0，console 移到 UART1）
 west build -p always -b lichee_nano/f1c100s \
-    -d zephyr-suniv-examples/build/lichee-nano-display-rgb888-24bit \
+    -d build/lichee-nano-display-rgb888-24bit \
     zephyr-suniv-examples/drivers/display -- \
     -DEXTRA_DTC_OVERLAY_FILE=$PWD/zephyr-suniv-examples/drivers/display/boards/lichee_nano_rgb888_24bit.overlay
 
 # 显示 + SPI NOR DMA 并发
 west build -p always -b evlers_reel/f1c100s \
-    -d zephyr-suniv-examples/build/evlers-reel-display-spi-dma \
+    -d build/evlers-reel-display-spi-dma \
     zephyr-suniv-examples/drivers/display -- \
     -DEXTRA_CONF_FILE=display-spi-dma.conf
 
 # MangoPi R3，24-bit RGB888 路由（build-only，见下方说明）
 west build -p always -b mangopi_r3/f1c200s \
-    -d zephyr-suniv-examples/build/display-r3-rgb888-24bit \
+    -d build/display-r3-rgb888-24bit \
     zephyr-suniv-examples/drivers/display -- \
     -DEXTRA_DTC_OVERLAY_FILE=$PWD/zephyr-suniv-examples/drivers/display/boards/mangopi_r3_rgb888_24bit.overlay
 ```

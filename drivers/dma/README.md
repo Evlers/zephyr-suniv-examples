@@ -7,7 +7,7 @@ scatter-gather 和超通道上限的单块自动拆分。
 
 ```sh
 west build -p always -b evlers_reel/f1c100s \
-    -d zephyr-suniv-examples/build/evlers-reel-dma \
+    -d build/evlers-reel-dma \
     zephyr-suniv-examples/drivers/dma
 ```
 

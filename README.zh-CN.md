@@ -6,6 +6,10 @@ Allwinner suniv 系列（F1C100s / F1C200s）的驱动示例和应用示例。
 
 本仓库只包含示例源码、配置和说明。
 
+本仓库是 suniv Zephyr 工作区中的 `zephyr-suniv-examples` west project。
+示例都在工作区根目录构建，构建目录位于工作区根目录的 `build/<name>`，
+不在本仓库内。
+
 ## 目录
 
 ```text

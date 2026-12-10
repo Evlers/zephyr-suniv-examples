@@ -9,12 +9,12 @@ Evlers Reel（F1C100s）上的 LVGL v9 官方 demo：480x800 RGB565 面板、GT9
 ```sh
 # 默认 widgets demo
 west build -p always -b evlers_reel/f1c100s \
-    -d zephyr-suniv-examples/build/lvgl \
+    -d build/lvgl \
     zephyr-suniv-examples/applications/lvgl
 
 # 选择其它 demo（LV_Z_DEMO choice）
 west build -p always -b evlers_reel/f1c100s \
-    -d zephyr-suniv-examples/build/lvgl \
+    -d build/lvgl \
     zephyr-suniv-examples/applications/lvgl -- \
     -DCONFIG_LV_Z_DEMO_BENCHMARK=y
 ```

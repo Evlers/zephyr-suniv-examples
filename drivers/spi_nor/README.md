@@ -7,7 +7,7 @@ SPI0 NOR 示例：`spi_suniv`（Zephyr `spi_context`）+ Zephyr `jedec,spi-nor` 
 
 ```sh
 west build -p always -b mangopi_r3/f1c200s \
-    -d zephyr-suniv-examples/build/spi_nor \
+    -d build/spi_nor \
     zephyr-suniv-examples/drivers/spi_nor
 ```
 

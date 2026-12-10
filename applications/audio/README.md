@@ -10,7 +10,7 @@ Evlers Reel 独立音频示例，不依赖 LVGL 或显示驱动：
 
 ```sh
 west build -p always -b evlers_reel/f1c100s \
-    -d zephyr-suniv-examples/build/evlers-reel-audio \
+    -d build/evlers-reel-audio \
     zephyr-suniv-examples/applications/audio
 ```
 

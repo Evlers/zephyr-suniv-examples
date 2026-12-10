@@ -7,7 +7,7 @@ TWI0（I2C0）中断驱动示例。板上可测试器件是 NS2009 电阻触摸�
 
 ```sh
 west build -p always -b mangopi_r3/f1c200s \
-    -d zephyr-suniv-examples/build/i2c \
+    -d build/i2c \
     zephyr-suniv-examples/drivers/i2c
 ```
 

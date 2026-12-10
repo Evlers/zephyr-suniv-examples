@@ -7,7 +7,7 @@ I/D cache、串口 shell 和看门狗 reboot。
 
 ```sh
 west build -p always -b mangopi_r3/f1c200s \
-    -d zephyr-suniv-examples/build/minimal \
+    -d build/minimal \
     zephyr-suniv-examples/applications/minimal
 ```
 
