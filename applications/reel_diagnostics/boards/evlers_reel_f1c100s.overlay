@@ -1,0 +1,17 @@
+/*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Evlers Reel diagnostics overlay: evlers_reel_f1c100s.overlay.
+ */
+&usb_phy {
+	status = "okay";
+};
+
+zephyr_udc0: &usb_otg {
+	status = "okay";
+	cdc_acm_uart0: cdc-acm-uart0 {
+		compatible = "zephyr,cdc-acm-uart";
+	};
+};

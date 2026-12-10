@@ -1,0 +1,74 @@
+# Copyright (c) 2026 Evlers
+# SPDX-License-Identifier: Apache-2.0
+
+DT_CHOSEN_REEL_DISPLAY := zephyr,display
+DT_CHOSEN_REEL_TOUCH := zephyr,touch
+
+config REEL_DIAGNOSTICS_UI
+	bool "Evlers Reel touch interface"
+	default y
+	depends on $(dt_chosen_enabled,$(DT_CHOSEN_REEL_DISPLAY))
+	depends on $(dt_chosen_enabled,$(DT_CHOSEN_REEL_TOUCH))
+	select LVGL
+	select LV_FONT_MONTSERRAT_18
+	select LV_FONT_MONTSERRAT_24
+	select LV_FONT_MONTSERRAT_48
+	help
+	  Run the 480x800 LVGL touch interface alongside the diagnostics shell.
+
+choice LV_COLOR_FORMAT_DEFAULT
+	default LV_COLOR_FORMAT_ARGB8888 if REEL_DIAGNOSTICS_UI
+endchoice
+
+config LV_Z_INIT_PRIORITY
+	default 96 if REEL_DIAGNOSTICS_UI
+
+config LV_Z_MEM_POOL_SIZE
+	default 524288 if REEL_DIAGNOSTICS_UI
+
+config INPUT_QUEUE_MAX_MSGS
+	default 64 if REEL_DIAGNOSTICS_UI
+
+menu "Audio diagnostics"
+
+config REEL_AUDIO_DEFAULT_VOLUME
+	int "Default playback volume (%)"
+	range 0 100
+	default 60
+
+config REEL_AUDIO_LOOP_MAX_VOLUME
+	int "Maximum microphone loopback volume (%)"
+	range 1 100
+	default 75
+
+config REEL_AUDIO_LOOP_GAIN
+	int "Microphone loopback PCM gain (linear multiplier)"
+	range 1 16
+	default 8
+	help
+	  Apply gain to the captured speech before the output compressor.
+
+config REEL_AUDIO_LOOP_PEAK_LIMIT
+	int "Microphone loopback output PCM peak limit"
+	range 2 32767
+	default 8192
+	help
+	  Compress loud samples individually and cap the PCM output at this
+	  level. The microphone meter still shows the captured signal.
+
+config REEL_AUDIO_LOOP_UI_DURATION_MS
+	int "Touchscreen microphone loopback duration (ms)"
+	range 500 10000
+	default 10000
+
+endmenu
+
+config REEL_OTG_MIN_BATTERY_MV
+	int "Minimum battery voltage for the OTG boost test (mV)"
+	range 3000 4500
+	default 3400
+	depends on CHARGER_BQ24259
+	help
+	  Require this cell voltage before applying the extra load of USB OTG.
+
+source "Kconfig.zephyr"

@@ -1,0 +1,16 @@
+/*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Enable the MUSB controller and PHY in host mode.  The controller cannot
+ * switch roles at runtime, so device mode has a separate overlay and conf.
+ */
+
+&usb_phy {
+	status = "okay";
+};
+
+zephyr_uhc0: &usb_otg {
+	status = "okay";
+};
