@@ -22,6 +22,71 @@ west build -p always -b evlers_reel/f1c100s \
 可选的 `LV_Z_DEMO`：`LV_Z_DEMO_WIDGETS`（默认）、`LV_Z_DEMO_BENCHMARK`、
 `LV_Z_DEMO_MUSIC`、`LV_Z_DEMO_KEYPAD_AND_ENCODER`。
 
+## 显示性能配置
+
+显示驱动提供三个性能开关和一个 DMA 批大小配置：
+
+| Kconfig | 默认 | 作用 |
+|---|---|---|
+| `CONFIG_DISPLAY_SUNIV_DOUBLE_BUFFER` | y | 双 framebuffer + VSYNC 换页，无撕裂；关闭为单缓冲，无 VSYNC 等待、省一块 RAM，可能撕裂 |
+| `CONFIG_DISPLAY_SUNIV_DIRTY_SYNC` | y | 仅双缓冲有效：换页后只回拷本帧写过的区域，否则整帧回拷 |
+| `CONFIG_DISPLAY_SUNIV_DMA_ROW_COPY` | y | 部分宽度矩形用 DMA block list（每行一个 block），关闭则 CPU memcpy |
+| `CONFIG_DMA_SUNIV_MAX_BLOCKS` | 16 | 一次 DMA 最多提交的 block 数，即多行拷贝每批的行数 |
+
+**脏区同步**：驱动把一帧内 `display_write()` 写过的矩形并成一个包围盒，提交前
+只 cache-flush 该区域；双缓冲换页后也只回拷该区域。单缓冲没有回拷，脏区
+flush 始终启用。
+
+**DMA 策略**：整行宽且 ≥4 KiB 用一次连续 DMA；部分宽度但 ≥4 KiB 用多行 DMA；
+更小或不对齐的回退 memcpy。单缓冲下 DMA 直接写扫描中的 framebuffer，双缓冲
+写后缓冲、换页前不可见。
+
+应用默认配置：`LV_DEF_REFR_PERIOD=16`、`LV_USE_CHECK_ARG=n`、
+`LV_DRAW_LAYER_SIMPLE_BUF_SIZE=76800`、`LV_Z_RUN_LVGL_ON_WORKQUEUE=y`
+（`main()` 不再运行 LVGL 循环，应用侧创建 UI 要持 `lvgl_lock()`）。
+
+### benchmark
+
+```sh
+west build -p always -b evlers_reel/f1c100s \
+    -d build/lvgl-benchmark \
+    zephyr-suniv-examples/applications/lvgl -- \
+    -DCONFIG_LV_Z_DEMO_BENCHMARK=y \
+    -DCONFIG_LV_COLOR_FORMAT_ARGB8888=n \
+    -DCONFIG_LV_COLOR_FORMAT_RGB565=y \
+    -DCONFIG_DISPLAY_SUNIV_DOUBLE_BUFFER=n \
+    -DEXTRA_DTC_OVERLAY_FILE=boards/rgb565.overlay
+
+xfel ddr f1c200s
+xfel write 0x80000000 build/lvgl-benchmark/zephyr/zephyr.bin
+xfel exec 0x80000000
+```
+
+16 个场景约 70 s，结束时通过 `LV_LOG` 输出 CSV（`Name, Avg. CPU, Avg. FPS,
+Avg. time, render time, flush time`）。去掉 `DISPLAY_SUNIV_DOUBLE_BUFFER=n`
+得到无撕裂版本；加 `-DCONFIG_LV_Z_DOUBLE_VDB=y
+-DCONFIG_LV_Z_FLUSH_THREAD=y -DCONFIG_LV_Z_FLUSH_THREAD_STACK_SIZE=4096`
+得到渲染与刷屏重叠版本。`LV_Z_DOUBLE_VDB` 只有配合 flush 线程才有意义：
+`DISPLAY_SUNIV_DOUBLE_BUFFER` 决定有没有撕裂，`LV_Z_DOUBLE_VDB` 决定能不能
+边渲染边刷屏。
+
+### 性能数据
+
+480x800、16 ms 刷新，fps / CPU / 平均帧时间：
+
+| 配置 | 全场景平均 | Widgets demo | 滚动容器 | 全屏文字 |
+|---|---|---|---|---|
+| ARGB8888 单缓冲 | 14 / 39% / 95 ms | 6 | 6 | 5 |
+| ARGB8888 双缓冲 | 8 / 26% / 150 ms | 4 | 4 | 3 |
+| RGB565 单缓冲 | 21 / 28% / 51 ms | 12 | 12 | 9 |
+| RGB565 单缓冲 + 双 VDB + flush 线程 | 23 / 39% / 43 ms | 13 | 13 | 12 |
+| RGB565 双缓冲 | 15 / 27% / 72 ms | 8 | 9 | 6 |
+| RGB565 双缓冲 + 双 VDB + flush 线程 | 17 / 36% / 61 ms | 10 | 9 | 8 |
+
+RAM：RGB565 单缓冲约 3.1 MB，双缓冲约 4.0 MB。推荐：需要最快（可接受撕裂）
+用 RGB565 单缓冲 + 双 VDB + flush 线程；需要无撕裂用 RGB565 显示双缓冲 +
+双 VDB + flush 线程。两者都保留行 DMA、16 块和脏区同步。
+
 ## 命令
 
 ```text
@@ -46,9 +111,10 @@ LVGL UI 上叠加独立硬件状态栏，demo 默认不启用。
 
 ## 说明
 
-- 显示：480x800，ARGB8888 framebuffer + RGB565 面板总线，DEBE/TCON 扫描；
-  面板控制和背光由板级设备完成；LVGL 通过 `zephyr,display` 自动创建显示设备，
-  flush 走 Zephyr Display API。
+- 显示：板级默认 480x800 ARGB8888 framebuffer + RGB565 面板总线，DEBE/TCON
+  扫描；benchmark 的 RGB565 构建通过 `boards/rgb565.overlay` 切换为 16 位
+  framebuffer。面板控制和背光由板级设备完成；LVGL 通过 `zephyr,display`
+  自动创建显示设备，flush 走 Zephyr Display API，由 workqueue 驱动。
 - 触摸：GT911 通过 Zephyr Input API 产生事件，LVGL 通过
   `zephyr,touch` chosen 自动创建 pointer 输入设备。
 - 监测：`LV_USE_SYSMON`、`LV_USE_PERF_MONITOR` 已启用，屏幕上显示 CPU/FPS
