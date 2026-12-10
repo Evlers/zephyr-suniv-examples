@@ -20,6 +20,8 @@
 #include "reel_backend.h"
 #include "reel_ui_zephyr_private.h"
 
+#include <lvgl_zephyr.h>
+
 #define DISPLAY_NODE DT_CHOSEN(zephyr_display)
 #define UI_REFRESH_MS 900
 
@@ -194,7 +196,8 @@ int reel_ui_run(void)
 	lv_display_t *display = lv_display_get_default();
 	int ret;
 
-	if (!device_is_ready(dev) || !display || lv_display_get_color_format(display) != LV_COLOR_FORMAT_ARGB8888) {
+	if (!device_is_ready(dev) || !display ||
+	    lv_display_get_color_format(display) != LV_COLOR_FORMAT_RGB565) {
 		return -ENODEV;
 	}
 	page_state[REEL_SELF].enabled = true;
@@ -207,8 +210,10 @@ int reel_ui_run(void)
 	strcpy(page_state[REEL_CSI].headline, "驱动待接入");
 	reel_ui_sample(REEL_DISPLAY, &page_state[REEL_DISPLAY]);
 	reel_display_set_ui_active(true);
+	lvgl_lock();
 	reel_ui_init(&port);
 	lv_refr_now(display);
+	lvgl_unlock();
 	ret = display_blanking_off(dev);
 	if (ret != 0) {
 		reel_display_set_ui_active(false);
@@ -216,11 +221,9 @@ int reel_ui_run(void)
 	}
 	k_thread_create(&worker, worker_stack, K_THREAD_STACK_SIZEOF(worker_stack), worker_main,
 			NULL, NULL, NULL, K_PRIO_PREEMPT(8), 0, K_NO_WAIT);
-	printk("reel: LVGL touch UI ready (480x800 ARGB8888)\n");
+	printk("reel: LVGL touch UI ready (480x800 RGB565)\n");
 
-	while (true) {
-		uint32_t delay = lv_timer_handler();
-
-		k_msleep(CLAMP(delay, 1U, 40U));
-	}
+	/* CONFIG_LV_Z_RUN_LVGL_ON_WORKQUEUE drives lv_timer_handler() in the
+	 * LVGL workqueue; the worker thread feeds the UI snapshots. */
+	return 0;
 }

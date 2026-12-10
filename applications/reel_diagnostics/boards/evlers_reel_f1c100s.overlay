@@ -5,6 +5,13 @@
  *
  * Evlers Reel diagnostics overlay: evlers_reel_f1c100s.overlay.
  */
+
+/* 16-bit framebuffer: the diagnostics UI is mostly static and RGB565 halves
+ * the render and flush memory traffic. */
+&display {
+	framebuffer-format = "rgb565";
+};
+
 &usb_phy {
 	status = "okay";
 };
