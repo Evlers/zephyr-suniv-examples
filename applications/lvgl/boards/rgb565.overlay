@@ -1,0 +1,13 @@
+/*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Benchmark overlay: 16-bit framebuffer instead of the board default
+ * ARGB8888.  Halves the render and flush memory traffic; the DEBE scans it
+ * and TCON still drives the RGB565 panel bus.
+ */
+
+&display {
+	framebuffer-format = "rgb565";
+};
