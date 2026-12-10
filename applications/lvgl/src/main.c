@@ -46,15 +46,7 @@ int main(void)
 
 	(void)display_blanking_off(display);
 
-	while (true) {
-		uint32_t sleep_ms;
-
-		lvgl_lock();
-		sleep_ms = lv_timer_handler();
-		lvgl_unlock();
-
-		k_msleep(MIN(sleep_ms, INT32_MAX));
-	}
-
+	/* CONFIG_LV_Z_RUN_LVGL_ON_WORKQUEUE drives lv_timer_handler() in the
+	 * LVGL workqueue, so the application thread has nothing left to do. */
 	return 0;
 }
