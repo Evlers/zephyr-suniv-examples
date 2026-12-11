@@ -20,6 +20,8 @@
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/util.h>
 
+#include "app_watchdog.h"
+
 /* Generated framebuffers must match the active panel, which is selected in
  * the board devicetree (480x800 on Evlers Reel, 480x272 on MangoPi R3 and
  * Lichee Nano). */
@@ -1303,5 +1305,7 @@ int main(void)
 		printk("colour bars shown\n");
 	}
 #endif
+
+	app_watchdog_run();
 	return 0;
 }

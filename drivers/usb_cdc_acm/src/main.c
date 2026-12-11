@@ -21,6 +21,8 @@
 
 #include <string.h>
 
+#include "app_watchdog.h"
+
 LOG_MODULE_REGISTER(usb_cdc_acm_sample, LOG_LEVEL_INF);
 
 #define SAMPLE_VID		0x2fe3
@@ -274,5 +276,7 @@ int main(void)
 	uart_irq_rx_enable(cdc_uart);
 	uart_irq_tx_enable(cdc_uart);
 
+
+	app_watchdog_run();
 	return 0;
 }

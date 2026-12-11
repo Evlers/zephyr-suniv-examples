@@ -20,6 +20,8 @@
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/util.h>
 
+#include "app_watchdog.h"
+
 #define DISK_NAME	"SD"
 #define SECTOR_SIZE	512U
 #define TEST_SECTORS	64U
@@ -167,5 +169,7 @@ int main(void)
 	test_card();
 	printk("mmc: ready, use mmc_test to run again\n");
 
+
+	app_watchdog_run();
 	return 0;
 }

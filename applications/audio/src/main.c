@@ -26,6 +26,8 @@
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/util.h>
 
+#include "app_watchdog.h"
+
 #define MUSIC_BLOCK_SIZE  4096U
 #define MUSIC_RATE        48000U
 #define MUSIC_CHANNELS    2U
@@ -455,5 +457,7 @@ int main(void)
 	if (!device_is_ready(codec)) {
 		printk("audio codec is not ready\n");
 	}
+
+	app_watchdog_run();
 	return 0;
 }

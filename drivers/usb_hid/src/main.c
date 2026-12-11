@@ -41,6 +41,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "app_watchdog.h"
+
 LOG_MODULE_REGISTER(usb_hid_sample, LOG_LEVEL_INF);
 
 #define SAMPLE_VID		0x2fe3
@@ -409,5 +411,7 @@ int main(void)
 
 	LOG_INF("USB HID vendor reports enabled: 3 x %u bytes", REPORT_SIZE);
 
+
+	app_watchdog_run();
 	return 0;
 }

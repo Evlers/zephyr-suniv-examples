@@ -9,11 +9,13 @@
 #include <zephyr/kernel.h>
 #include <zephyr/sys/printk.h>
 
+#include "app_watchdog.h"
+
 int main(void)
 {
 	printk("Hello from Zephyr (%s)\n", CONFIG_BOARD_TARGET);
 
-	while (1) {
-		k_msleep(1000);
-	}
+	app_watchdog_run();
+
+	return 0;
 }

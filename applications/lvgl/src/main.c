@@ -17,6 +17,8 @@
 #include <lv_demos.h>
 #include <lvgl_zephyr.h>
 
+#include "app_watchdog.h"
+
 static void start_demo(void)
 {
 #if defined(CONFIG_LV_Z_DEMO_WIDGETS)
@@ -32,6 +34,13 @@ static void start_demo(void)
 #endif
 }
 
+static void watchdog_ping_cb(lv_timer_t *timer)
+{
+	ARG_UNUSED(timer);
+
+	app_watchdog_ping();
+}
+
 int main(void)
 {
 	const struct device *display = DEVICE_DT_GET(DT_CHOSEN(zephyr_display));
@@ -42,11 +51,11 @@ int main(void)
 
 	lvgl_lock();
 	start_demo();
+	/* Ping from the UI tick: if LVGL stops running, the shared keeper stops
+	 * feeding wdt0 and the SoC resets. */
+	(void)lv_timer_create(watchdog_ping_cb, 1000, NULL);
 	lvgl_unlock();
 
 	(void)display_blanking_off(display);
-
-	/* CONFIG_LV_Z_RUN_LVGL_ON_WORKQUEUE drives lv_timer_handler() in the
-	 * LVGL workqueue, so the application thread has nothing left to do. */
 	return 0;
 }

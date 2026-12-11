@@ -11,6 +11,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/sys/printk.h>
 
+#include "app_watchdog.h"
 #include "reel_backend.h"
 
 #if defined(CONFIG_REEL_DIAGNOSTICS_UI)
@@ -25,12 +26,20 @@ int main(void)
 
 	reel_backend_init();
 	(void)reel_usb_init();
+
 #if defined(CONFIG_REEL_DIAGNOSTICS_UI)
 	int ret = reel_ui_run();
 
 	if (ret != 0) {
 		printk("reel: touch UI unavailable (%d); shell ready\n", ret);
+	} else {
+		/* The LVGL UI tick pings the shared watchdog keeper. */
+		return 0;
 	}
 #endif
+
+	/* Without a UI tick, the main thread is the monitored context. */
+	app_watchdog_run();
+
 	return 0;
 }

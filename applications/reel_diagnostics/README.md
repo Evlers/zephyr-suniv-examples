@@ -54,7 +54,16 @@ reel bus uart2|i2c scan|dma [bytes]|gpio
 reel pmic status|regs|fault|rails|otg|batfet [on|off]
 reel pmic charger selftest
 reel pmic fg info|regs|selftest|poll [count] [interval-ms]
+reel hang
 ```
+
+- `reel hang` 关中断后死循环，用于验证看门狗闭环：应用停止 ping，共享喂狗
+  模块约 10 s 后让 wdt0 复位 SoC，bootloader 重新启动 NOR 镜像。串口日志见
+  `.claude/records/2026-12-11-watchdog/`。
+- 看门狗由 `common/app_watchdog.c` 统一管理：10 s 超时，系统 workqueue
+  每 1 s 检查一次，最近 3 s 内有 `app_watchdog_ping()` 才喂狗。UI 构建从
+  LVGL tick ping；无 UI 或 UI 初始化失败时由 main 循环 ping。不要另起
+  无条件喂狗的独立线程。
 
 - `reel pmic fault` 读取 REG09 并清除硬件锁存。
 - `CONFIG_CHARGER_BQ24259_READ_ONLY` 下所有写操作返回 `-EROFS`。

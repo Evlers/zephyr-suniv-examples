@@ -17,6 +17,7 @@ repository.
 
 ```text
 zephyr-suniv-examples/
+├── common/                    # shared watchdog keeper
 ├── drivers/
 │   ├── spi_nor/                # SPI NOR + flash/spi_id
 │   ├── dma/                    # NDMA/DDMA copies, block lists, SG
@@ -36,6 +37,21 @@ zephyr-suniv-examples/
     ├── littlefs/               # LittleFS on SPI NOR
     └── audio/                  # music playback + MIC->speaker loopback
 ```
+
+## Watchdog
+
+Every example enables `CONFIG_WATCHDOG` and links `common/app_watchdog.c`
+through `common/app_watchdog.cmake`. The keeper starts `wdt0` at 10 s from an
+`APPLICATION` init hook and feeds it from the system workqueue only while the
+application reports activity with `app_watchdog_ping()`:
+
+- idle and shell-driven examples call `app_watchdog_run()` after init; the
+  main thread pings once per second;
+- LVGL applications ping from the LVGL timer.
+
+A hung application stops pinging and the SoC resets within 10 s. The only
+exception is `drivers/watchdog`, which drives the watchdog directly to test
+the driver and deliberately does not link the keeper.
 
 ## Examples
 

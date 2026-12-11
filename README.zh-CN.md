@@ -14,6 +14,7 @@ Allwinner suniv 系列（F1C100s / F1C200s）的驱动示例和应用示例。
 
 ```text
 zephyr-suniv-examples/
+├── common/                    # 共享喂狗模块
 ├── drivers/
 │   ├── spi_nor/                # SPI NOR + flash/spi_id
 │   ├── dma/                    # NDMA/DDMA 内存拷贝、block list、SG
@@ -33,6 +34,20 @@ zephyr-suniv-examples/
     ├── littlefs/               # SPI NOR 上的 LittleFS
     └── audio/                  # 音乐播放 + 麦克风到扬声器回环
 ```
+
+## 看门狗
+
+所有示例都启用 `CONFIG_WATCHDOG`，并通过 `common/app_watchdog.cmake` 链接
+`common/app_watchdog.c`。共享喂狗模块在 `APPLICATION` 初始化时启动 `wdt0`
+（10 s 超时），由系统 workqueue 每 1 s 检查一次，只有最近 3 s 内收到
+`app_watchdog_ping()` 才喂狗：
+
+- 空闲和 shell 类示例在初始化后调用 `app_watchdog_run()`，main 线程每秒
+  ping 一次；
+- LVGL 应用从 LVGL 定时器 ping。
+
+应用卡死停止 ping 后，SoC 会在 10 s 内复位。唯一例外是
+`drivers/watchdog`：它直接操作看门狗以测试驱动，故意不链接共享喂狗模块。
 
 ## 示例
 
