@@ -65,8 +65,7 @@ xfel exec 0x80000000
 16 个场景约 70 s，结束时通过 `LV_LOG` 输出 CSV（`Name, Avg. CPU, Avg. FPS,
 Avg. time, render time, flush time`）。去掉 `DISPLAY_SUNIV_DOUBLE_BUFFER=n`
 得到无撕裂版本；加 `-DCONFIG_LV_Z_DOUBLE_VDB=y
--DCONFIG_LV_Z_FLUSH_THREAD=y -DCONFIG_LV_Z_FLUSH_THREAD_STACK_SIZE=4096`
-得到渲染与刷屏重叠版本。`LV_Z_DOUBLE_VDB` 只有配合 flush 线程才有意义：
+-DCONFIG_LV_Z_FLUSH_THREAD=y` 得到渲染与刷屏重叠版本。`LV_Z_DOUBLE_VDB` 只有配合 flush 线程才有意义：
 `DISPLAY_SUNIV_DOUBLE_BUFFER` 决定有没有撕裂，`LV_Z_DOUBLE_VDB` 决定能不能
 边渲染边刷屏。
 
@@ -84,8 +83,8 @@ Avg. time, render time, flush time`）。去掉 `DISPLAY_SUNIV_DOUBLE_BUFFER=n`
 | RGB565 双缓冲 + 双 VDB + flush 线程 | 17 / 36% / 61 ms | 10 | 9 | 8 |
 
 RAM：RGB565 单缓冲约 3.1 MB，双缓冲约 4.0 MB。推荐：需要最快（可接受撕裂）
-用 RGB565 单缓冲 + 双 VDB + flush 线程；需要无撕裂用 RGB565 显示双缓冲 +
-双 VDB + flush 线程。两者都保留行 DMA、16 块和脏区同步。
+用 RGB565 单缓冲 + 双 VDB + flush 线程；需要完全无撕裂用 RGB565 显示双缓冲 +
+双 VDB + flush 线程。
 
 ## 命令
 
