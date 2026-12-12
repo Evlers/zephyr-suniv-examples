@@ -1,0 +1,90 @@
+/*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ESP-Hosted-MCU coprocessor on the MangoPi R3 (F1C200s), wired to an
+ * ESP32-C6 over SPI1 with dupont wires.
+ *
+ * SPI1 uses the PE group: PE8 = MOSI, PE9 = CLK, PE10 = MISO, all mux 4.
+ * CS is PE.7 as a GPIO; DATA_READY PE.5, HANDSHAKE PE.6, RESET PE.4.
+ * The wiring has been used at 30 MHz; this example runs at 25 MHz.
+ *
+ * The board console is UART1 on PA2 / PA3 and is left untouched.
+ *
+ * Pin conflicts:
+ *   - PE.8 / PE.9 / PE.10 are CSI D5 / D6 / D7 at mux 2 and UART2 at
+ *     mux 3.  This example enables neither, so SPI1 (mux 4) owns them.
+ *   - PE.4 / PE.5 are in the optional RGB888 LCD group (PE0..PE5, mux 3)
+ *     and are free with CONFIG_DISPLAY off.
+ *   - PE.6 / PE.7 are not used by the board.
+ */
+
+#include <zephyr/dt-bindings/pinctrl/allwinner-pinctrl.h>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+&pio {
+	spi1_pins: spi1-pins {
+		spi1_mosi_clk {
+			pinmux = <ALLWINNER_PINMUX(ALLWINNER_PIO_PE, 8, 4)
+				  ALLWINNER_PINMUX(ALLWINNER_PIO_PE, 9, 4)>;
+			bias-disable;
+			allwinner,drive-level = <2>;
+		};
+
+		spi1_miso {
+			pinmux = <ALLWINNER_PINMUX(ALLWINNER_PIO_PE, 10, 4)>;
+			bias-pull-up;
+			allwinner,drive-level = <2>;
+		};
+	};
+};
+
+/* SPI1 DMA uses NDMA 2/3; keep the codec out of this image. */
+&codec {
+	status = "disabled";
+};
+
+&spi1 {
+	status = "okay";
+	pinctrl-0 = <&spi1_pins>;
+	pinctrl-names = "default";
+
+	/*
+	 * Opt-in DMA: this image keeps the audio codec off, so NDMA 2/3
+	 * can serve SPI1.  Leave these properties out when audio is used;
+	 * the controller then runs on PIO.
+	 */
+	dmas = <&dma 2>, <&dma 3>;
+	dma-names = "rx", "tx";
+	dma-slot = <5>;
+
+	/* PE.7 is a GPIO chip select. */
+	cs-gpios = <&gpioe 7 GPIO_ACTIVE_LOW>;
+
+	overrun-character = <0x00>;
+
+	esp_hosted_mcu: esp-hosted-mcu@0 {
+		compatible = "espressif,esp-hosted-mcu";
+		reg = <0>;
+
+		/* 25 MHz divides exactly from the 100 MHz APB clock. */
+		spi-max-frequency = <25000000>;
+
+		reset-gpios = <&gpioe 4 GPIO_ACTIVE_HIGH>;
+		handshake-gpios = <&gpioe 6 GPIO_ACTIVE_HIGH>;
+		dataready-gpios = <&gpioe 5 GPIO_ACTIVE_HIGH>;
+
+		status = "okay";
+
+		esp_hosted_mcu_wifi: wifi {
+			compatible = "espressif,esp-hosted-mcu-wifi";
+			status = "okay";
+		};
+
+		esp_hosted_mcu_hci: bt-hci {
+			compatible = "espressif,esp-hosted-mcu-bt-hci";
+			status = "disabled";
+		};
+	};
+};

@@ -1,0 +1,125 @@
+/*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ESP-Hosted-MCU coprocessor on the Evlers Reel.
+ *
+ * Pin mapping from the Evlers Reel preliminary board schematic:
+ *   sheet 2 ("core") gives the F1C200S U4 pin and package pin;
+ *   sheet 3 ("peripheral") gives the ESP32-C3FN4 U6 pin and net.
+ *
+ *   SoC pin (U4)     net         ESP32-C3FN4 (U6)          signal
+ *   PA0  (pin 66)    SPI1_CS     pin 16  GPIO10            chip select
+ *   PA1  (pin 65)    SPI1_MOSI   pin 13  MTDO / GPIO7      MOSI
+ *   PA2  (pin 64)    SPI1_CLK    pin 12  MTCK / GPIO6      clock
+ *   PA3  (pin 63)    SPI1_MISO   pin 6   GPIO2             MISO
+ *   PE2  (pin 47)    ESP_RST     pin 7   CHIP_EN           reset / enable
+ *   PE1  (pin 48)    ESP_HS      pin 8   GPIO3             handshake
+ *   PE0  (pin 49)    ESP_DR      pin 9   MTMS / GPIO4      data ready
+ *
+ * External components on sheet 3: R41 10K pulls ESP_GPIO2 (MISO) up to
+ * VDD_WIFI; R42 10K pulls CHIP_EN up to VDD_WIFI and C63 100nF ties
+ * CHIP_EN to ground, forming the reset RC.  There are no external pulls
+ * on CS, clock, MOSI, handshake or data-ready; the transport configures
+ * the two ESP-driven inputs with pull-downs.
+ *
+ * PA1/PA2 also reach the LCD panel control channel on sheet 3 (the FPC2
+ * LCD connector carries SPI1_MOSI and SPI1_CLK as the panel SDA/SCK
+ * nets).  This example leaves CONFIG_DISPLAY disabled, so the panel
+ * driver is not built and SPI1 owns the pins.
+ *
+ * PA0 is driven by the SPI1 controller's native chip select (mux 6).
+ * A GPIO chip select would require PA0 muxed as an output; native CS
+ * keeps the frame timing inside the SPI driver.  The bus runs at 25 MHz.
+ */
+
+#include <zephyr/dt-bindings/pinctrl/allwinner-pinctrl.h>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+&pio {
+	/* Sheet 2: PA0-PA3 are SPI1_CS/MOSI/CLK/MISO, mux function 6.
+	 * PA1/PA2 are shared with the panel control on sheet 3. */
+	spi1_pins: spi1-pins {
+		spi1_cs {
+			pinmux = <ALLWINNER_PINMUX(ALLWINNER_PIO_PA, 0, 6)>;
+			/* No external pull on SPI1_CS (sheet 3); keep CS
+			 * inactive until the SPI controller takes over. */
+			bias-pull-up;
+			allwinner,drive-level = <2>;
+		};
+
+		spi1_mosi_clk {
+			pinmux = <ALLWINNER_PINMUX(ALLWINNER_PIO_PA, 1, 6)
+				  ALLWINNER_PINMUX(ALLWINNER_PIO_PA, 2, 6)>;
+			bias-disable;
+			allwinner,drive-level = <2>;
+		};
+
+		spi1_miso {
+			pinmux = <ALLWINNER_PINMUX(ALLWINNER_PIO_PA, 3, 6)>;
+			/* R41 10K on ESP_GPIO2 already pulls this net up. */
+			bias-pull-up;
+			allwinner,drive-level = <2>;
+		};
+	};
+};
+
+/* SPI1 DMA uses NDMA 2/3; keep the codec out of this image. */
+&codec {
+	status = "disabled";
+};
+
+&spi1 {
+	status = "okay";
+	pinctrl-0 = <&spi1_pins>;
+	pinctrl-names = "default";
+
+	/*
+	 * Opt-in DMA: this image keeps the audio codec off, so NDMA 2/3
+	 * can serve SPI1.  Leave these properties out when audio is used;
+	 * the controller then runs on PIO.
+	 */
+	dmas = <&dma 2>, <&dma 3>;
+	dma-names = "rx", "tx";
+	dma-slot = <5>;
+
+	/*
+	 * The transport always supplies a 1600-byte TX frame, so its NOP
+	 * polls use the SPI API's zero-filled NOP buffer and never reach the
+	 * overrun path.  Keep the overrun byte explicit and zero anyway so
+	 * an RX-only path cannot clock 0xFF at the coprocessor.
+	 */
+	overrun-character = <0x00>;
+
+	esp_hosted_mcu: esp-hosted-mcu@0 {
+		compatible = "espressif,esp-hosted-mcu";
+		reg = <0>;
+
+		/* 25 MHz divides exactly from the 100 MHz APB clock. */
+		spi-max-frequency = <25000000>;
+
+		/* Sheet 2: PE2/PE1/PE0 are ESP_RST/ESP_HS/ESP_DR; sheet 3
+		 * maps them to U6 CHIP_EN/GPIO3/GPIO4.  CHIP_EN is pulled
+		 * up by R42 and has C63 to ground; the transport leaves it
+		 * high and pulses it low for reset. */
+		reset-gpios = <&gpioe 2 GPIO_ACTIVE_HIGH>;
+		handshake-gpios = <&gpioe 1 GPIO_ACTIVE_HIGH>;
+		dataready-gpios = <&gpioe 0 GPIO_ACTIVE_HIGH>;
+
+		status = "okay";
+
+		esp_hosted_mcu_wifi: wifi {
+			compatible = "espressif,esp-hosted-mcu-wifi";
+			status = "okay";
+		};
+
+		/* The BSP enables ESP-Hosted Bluetooth over VHCI; this
+		 * Wi-Fi example keeps it disabled.  The binding applies the
+		 * no-flow-control quirk required by the firmware. */
+		esp_hosted_mcu_hci: bt-hci {
+			compatible = "espressif,esp-hosted-mcu-bt-hci";
+			status = "disabled";
+		};
+	};
+};
