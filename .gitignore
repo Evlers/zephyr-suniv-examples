@@ -1,5 +1,4 @@
-# Build output and raw serial captures. Test transcripts are kept in the
-# example READMEs.
+# Build output and raw serial captures.
 /build/
 *.raw
 *.log

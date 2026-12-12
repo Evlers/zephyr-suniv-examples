@@ -5,19 +5,22 @@
 Driver and application examples for the Allwinner suniv family
 (F1C100s / F1C200s).
 
-This repository contains example sources, configuration and documentation
-only.
+This repository contains example sources, shared helpers, configuration,
+Zephyr patch series and documentation.
 
-This repository is the `zephyr-suniv-examples` west project of the suniv
-Zephyr workspace. Build the examples from the workspace root; build
-directories live under `build/<name>` at the workspace root, not inside this
-repository.
+This repository is the `zephyr-suniv-examples` west project of the
+[suniv Zephyr workspace](https://github.com/Evlers/suniv-zephyr-meta). The
+workspace repository carries the west manifest, the environment setup and the
+complete build and flashing workflow. Build the examples from the workspace
+root; build directories live under `build/<name>` at the workspace root, not
+inside this repository.
 
 ## Layout
 
 ```text
 zephyr-suniv-examples/
-├── common/                    # shared watchdog keeper
+├── common/                     # shared watchdog keeper
+├── patches/                    # Zephyr patch series used by the examples
 ├── drivers/
 │   ├── spi_nor/                # SPI NOR + flash/spi_id
 │   ├── dma/                    # NDMA/DDMA copies, block lists, SG
@@ -25,7 +28,7 @@ zephyr-suniv-examples/
 │   ├── mmc/                    # SD/MMC card read/write test
 │   ├── i2c/                    # TWI0 NS2009 IRQ/async test
 │   ├── counter/                # timer1/timer2 counter
-│   ├── lradc/                 # 6-bit LRADC sampling
+│   ├── lradc/                  # 6-bit LRADC sampling
 │   ├── pwm/                    # Evlers Reel backlight PWM
 │   ├── display/                # RGB display / DEBE / TCON
 │   ├── usb_cdc_acm/            # USB OTG device CDC ACM loopback
@@ -35,7 +38,8 @@ zephyr-suniv-examples/
 └── applications/
     ├── minimal/                # minimal console, shell, reboot
     ├── littlefs/               # LittleFS on SPI NOR
-    └── audio/                  # music playback + MIC->speaker loopback
+    ├── audio/                  # music playback + MIC->speaker loopback
+    └── esp-hosted/             # ESP-Hosted-MCU Wi-Fi over SPI1
 ```
 
 ## Watchdog
@@ -52,6 +56,19 @@ application reports activity with `app_watchdog_ping()`:
 A hung application stops pinging and the SoC resets within 10 s. The only
 exception is `drivers/watchdog`, which drives the watchdog directly to test
 the driver and deliberately does not link the keeper.
+
+## Patches
+
+The esp-hosted example requires the esp-hosted-mcu patch series applied to
+the Zephyr checkout. After `west update`, from the workspace root:
+
+```sh
+python zephyr-suniv-examples/patches/apply.py zephyr
+python zephyr-suniv-examples/patches/apply.py zephyr status
+```
+
+See [patches/README.md](patches/README.md) for the series and their upstream
+status.
 
 ## Examples
 
@@ -73,3 +90,4 @@ the driver and deliberately does not link the keeper.
 | `applications/minimal` | UART console, tick, INTC, MMU/cache, shell, reboot |
 | `applications/littlefs` | LittleFS mount, read/write, persistence |
 | `applications/audio` | music playback DMA and MIC->speaker bidirectional DMA loopback |
+| `applications/esp-hosted` | ESP-Hosted-MCU Wi-Fi over SPI1 on Evlers Reel / MangoPi R3 / Lichee Nano (ESP32-C3/C6/C5), board wiring, band/5 GHz (C5) |

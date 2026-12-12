@@ -4,17 +4,19 @@
 
 Allwinner suniv 系列（F1C100s / F1C200s）的驱动示例和应用示例。
 
-本仓库只包含示例源码、配置和说明。
+本仓库包含示例源码、共享辅助代码、配置、Zephyr 补丁系列和说明。
 
-本仓库是 suniv Zephyr 工作区中的 `zephyr-suniv-examples` west project。
-示例都在工作区根目录构建，构建目录位于工作区根目录的 `build/<name>`，
-不在本仓库内。
+本仓库是 [suniv Zephyr 工作区](https://github.com/Evlers/suniv-zephyr-meta)
+中的 `zephyr-suniv-examples` west project。工作区仓库提供 west manifest、
+环境设置以及完整的构建和烧录流程。示例都在工作区根目录构建，构建目录位于
+工作区根目录的 `build/<name>`，不在本仓库内。
 
 ## 目录
 
 ```text
 zephyr-suniv-examples/
-├── common/                    # 共享喂狗模块
+├── common/                     # 共享喂狗模块
+├── patches/                    # 示例使用的 Zephyr 补丁系列
 ├── drivers/
 │   ├── spi_nor/                # SPI NOR + flash/spi_id
 │   ├── dma/                    # NDMA/DDMA 内存拷贝、block list、SG
@@ -22,7 +24,7 @@ zephyr-suniv-examples/
 │   ├── mmc/                    # SD/MMC 卡读写测试
 │   ├── i2c/                    # TWI0 NS2009 IRQ/异步测试
 │   ├── counter/                # timer1/timer2 counter
-│   ├── lradc/                 # 6-bit LRADC 采样
+│   ├── lradc/                  # 6-bit LRADC 采样
 │   ├── pwm/                    # Evlers Reel 背光 PWM
 │   ├── display/                # RGB 显示 / DEBE / TCON
 │   ├── usb_cdc_acm/            # USB OTG device CDC ACM 回环
@@ -32,7 +34,8 @@ zephyr-suniv-examples/
 └── applications/
     ├── minimal/                # 最小系统、console、shell、reboot
     ├── littlefs/               # SPI NOR 上的 LittleFS
-    └── audio/                  # 音乐播放 + 麦克风到扬声器回环
+    ├── audio/                  # 音乐播放 + 麦克风到扬声器回环
+    └── esp-hosted/             # ESP-Hosted-MCU Wi-Fi（SPI1）
 ```
 
 ## 看门狗
@@ -48,6 +51,18 @@ zephyr-suniv-examples/
 
 应用卡死停止 ping 后，SoC 会在 10 s 内复位。唯一例外是
 `drivers/watchdog`：它直接操作看门狗以测试驱动，故意不链接共享喂狗模块。
+
+## 补丁
+
+esp-hosted 示例需要先在 Zephyr 检出上应用 esp-hosted-mcu 补丁系列。
+`west update` 后在工作区根目录执行：
+
+```sh
+python zephyr-suniv-examples/patches/apply.py zephyr
+python zephyr-suniv-examples/patches/apply.py zephyr status
+```
+
+各系列和上游状态见 [patches/README.md](patches/README.md)。
 
 ## 示例
 
@@ -69,3 +84,4 @@ zephyr-suniv-examples/
 | `applications/minimal` | UART console、tick、INTC、MMU/cache、shell、reboot |
 | `applications/littlefs` | LittleFS 挂载、读写、持久化 |
 | `applications/audio` | 音乐播放 DMA、麦克风到扬声器双向 DMA 回环 |
+| `applications/esp-hosted` | Evlers Reel / MangoPi R3 / Lichee Nano 的 esp-hosted-mcu Wi-Fi（SPI1，ESP32-C3/C6/C5）、板级接线、band/5 GHz（C5） |
