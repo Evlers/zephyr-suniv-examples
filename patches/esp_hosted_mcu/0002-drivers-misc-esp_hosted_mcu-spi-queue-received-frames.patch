@@ -1,0 +1,174 @@
+diff --git a/drivers/misc/esp_hosted_mcu/Kconfig b/drivers/misc/esp_hosted_mcu/Kconfig
+index 5cd7f318aef..4ac66da7be7 100644
+--- a/drivers/misc/esp_hosted_mcu/Kconfig
++++ b/drivers/misc/esp_hosted_mcu/Kconfig
+@@ -63,6 +63,17 @@ config ESP_HOSTED_MCU_SPI_RESET_SETTLE_MS
+ 	  requests after a cold boot. SDIO needs no equivalent: it retries
+ 	  enumeration until the coprocessor answers.
+ 
++config ESP_HOSTED_MCU_SPI_RX_QUEUE_DEPTH
++	int "SPI receive queue depth (frames)"
++	depends on ESP_HOSTED_MCU_SPI
++	default 8
++	range 1 32
++	help
++	  Number of frames the SPI transport can queue for the receive thread.
++	  A frame received while the host is transmitting is held here instead
++	  of being dropped. Each entry holds one 1600-byte frame. Increase this
++	  when A-MPDU or sustained receive traffic overruns the queue.
++
+ config ESP_HOSTED_MCU_INIT_PRIORITY
+ 	int "esp-hosted-mcu core init priority"
+ 	default SDHC_INIT_PRIORITY if ESP_HOSTED_MCU_SDIO
+diff --git a/drivers/misc/esp_hosted_mcu/esp_hosted_mcu_spi.c b/drivers/misc/esp_hosted_mcu/esp_hosted_mcu_spi.c
+index e5d4d3ff454..e2fd2723100 100644
+--- a/drivers/misc/esp_hosted_mcu/esp_hosted_mcu_spi.c
++++ b/drivers/misc/esp_hosted_mcu/esp_hosted_mcu_spi.c
+@@ -22,7 +22,7 @@ LOG_MODULE_REGISTER(esp_hosted_mcu_spi, CONFIG_ESP_HOSTED_MCU_LOG_LEVEL);
+  * SPI mode 3 (CPOL=1, CPHA=1), MSB first, 8-bit words, host drives the clock.
+  * The coprocessor runs its slave in mode 3 on every target except the original
+  * ESP32, and both ends must agree on CPOL and CPHA. Full duplex is stated
+- * rather than left to the default because the receive stash below depends on
++ * rather than left to the default because the receive queue below depends on
+  * it.
+  */
+ #define ESP_HOSTED_MCU_SPI_CONFIG                                                                  \
+@@ -39,22 +39,30 @@ struct esp_hosted_mcu_spi_config {
+ 	struct gpio_dt_spec dataready_gpio;
+ };
+ 
++struct esp_hosted_mcu_spi_rx_frame {
++	/* k_fifo link; must stay the first member. */
++	void *fifo_reserved;
++	uint16_t len;
++	uint8_t data[ESP_HOSTED_MCU_FRAME_SIZE];
++};
++
+ struct esp_hosted_mcu_spi_data {
+ 	/* Signalled by the data-ready GPIO interrupt to wake the receive path. */
+ 	struct k_sem rx_sem;
+ 	struct gpio_callback dataready_cb;
+ 	/*
+-	 * A frame the coprocessor clocked in while the host was transmitting. The bus
++	 * Frames the coprocessor clocked in while the host was transmitting. The bus
+ 	 * is full duplex, so every transmit also shifts in whatever the coprocessor
+-	 * had queued; that frame is held here until the receive path collects
+-	 * it. Without this the coprocessor considers the frame delivered and drops
++	 * had queued; keep those frames until the receive path collects them.
++	 * Without this the coprocessor considers them delivered and drops
+ 	 * data-ready, so a response that happens to arrive during a transmit is
+-	 * lost and a command waiting on it never completes.
++	 * lost and a command waiting on it never completes. A single frame is not
++	 * enough: an A-MPDU burst can deliver several while the receive thread is
++	 * still dispatching the previous one.
+ 	 */
+-	uint8_t stash[ESP_HOSTED_MCU_FRAME_SIZE] __aligned(ESP_HOSTED_MCU_DMA_ALIGN);
+-	/* Read by the receive path without the lock, so keep the load explicit. */
+-	volatile uint16_t stash_len;
+-	struct k_mutex lock;
++	struct k_fifo rx_fifo;
++	struct k_fifo rx_free_fifo;
++	struct esp_hosted_mcu_spi_rx_frame rx_frames[CONFIG_ESP_HOSTED_MCU_SPI_RX_QUEUE_DEPTH];
+ };
+ 
+ static struct esp_hosted_mcu_spi_data esp_hosted_mcu_spi_data_0;
+@@ -126,7 +134,11 @@ static int esp_hosted_mcu_spi_init(const struct device *dev)
+ 	}
+ 
+ 	k_sem_init(&data->rx_sem, 0, 1);
+-	k_mutex_init(&data->lock);
++	k_fifo_init(&data->rx_fifo);
++	k_fifo_init(&data->rx_free_fifo);
++	for (size_t i = 0; i < ARRAY_SIZE(data->rx_frames); i++) {
++		k_fifo_put(&data->rx_free_fifo, &data->rx_frames[i]);
++	}
+ 
+ 	/*
+ 	 * Wake the receive path on the coprocessor asserting data-ready. The level is
+@@ -163,11 +175,11 @@ static bool esp_hosted_mcu_spi_data_ready(const struct device *dev)
+ 	const struct esp_hosted_mcu_spi_config *spi = cfg->transport_config;
+ 
+ 	/*
+-	 * A frame held from a transmit counts as data pending. The coprocessor has
+-	 * already released it and lowered data-ready, so the GPIO alone would
++	 * A frame queued from a transmit counts as data pending. The coprocessor
++	 * has already released it and lowered data-ready, so the GPIO alone would
+ 	 * leave it uncollected.
+ 	 */
+-	if (esp_hosted_mcu_spi_data_0.stash_len != 0) {
++	if (!k_fifo_is_empty(&esp_hosted_mcu_spi_data_0.rx_fifo)) {
+ 		return true;
+ 	}
+ 
+@@ -223,29 +235,30 @@ static int esp_hosted_mcu_spi_transfer(const struct device *dev, const uint8_t *
+ 	 * buffer to mean.
+ 	 *
+ 	 * This holds what a transmit shifted in. It is not a discard sink: the
+-	 * stash below needs the frame, so it cannot be a null receive buffer.
+-	 * Only the transmit path uses it, and the core serialises transmits. It
+-	 * is aligned because a controller moving it by DMA may not accept an
+-	 * unaligned address, and the cache maintenance around the transfer
+-	 * must not reach into a neighbouring object.
++	 * receive queue below needs the frame, so it cannot be a null receive
++	 * buffer. Only the transmit path uses it, and the core serialises
++	 * transmits. It is aligned because a controller moving it by DMA may not
++	 * accept an unaligned address, and the cache maintenance around the
++	 * transfer must not reach into a neighbouring object.
+ 	 */
+ 	static uint8_t rx_buf[ESP_HOSTED_MCU_FRAME_SIZE] __aligned(ESP_HOSTED_MCU_DMA_ALIGN);
+ 
+ 	/*
+-	 * Hand back a frame stashed by an earlier transmit before using the bus.
+-	 * The lock covers only the stash: holding it across the handshake wait
+-	 * below would let an idle receive poll block a transmit for the whole
+-	 * timeout, and the transmit holds the core's send lock while it waits.
++	 * Hand back a frame queued by an earlier transmit before using the bus.
++	 * The queue is only consumed by the receive thread here and filled by the
++	 * serialized transmit path, so no extra lock is needed.
+ 	 */
+-	k_mutex_lock(&data->lock, K_FOREVER);
+-	if (want_rx && data->stash_len != 0) {
+-		rx_len = data->stash_len;
+-		memcpy(rx, data->stash, rx_len);
+-		data->stash_len = 0;
+-		k_mutex_unlock(&data->lock);
+-		return (int)rx_len;
++	if (want_rx) {
++		struct esp_hosted_mcu_spi_rx_frame *frame =
++			k_fifo_get(&data->rx_fifo, K_NO_WAIT);
++
++		if (frame != NULL) {
++			rx_len = frame->len;
++			memcpy(rx, frame->data, rx_len);
++			k_fifo_put(&data->rx_free_fifo, frame);
++			return (int)rx_len;
++		}
+ 	}
+-	k_mutex_unlock(&data->lock);
+ 
+ 	const struct spi_buf txb = {
+ 		.buf = (void *)tx,
+@@ -298,15 +311,17 @@ static int esp_hosted_mcu_spi_transfer(const struct device *dev, const uint8_t *
+ 	/* Keep whatever this transmit shifted in; the coprocessor will not resend it. */
+ 	rx_len = esp_hosted_mcu_spi_rx_len(rx_buf);
+ 	if (rx_len != 0) {
+-		k_mutex_lock(&data->lock, K_FOREVER);
+-		if (data->stash_len != 0) {
+-			LOG_WRN("receive stash overrun, frame dropped");
++		struct esp_hosted_mcu_spi_rx_frame *frame =
++			k_fifo_get(&data->rx_free_fifo, K_NO_WAIT);
++
++		if (frame == NULL) {
++			LOG_WRN("receive queue full, frame dropped");
+ 		} else {
+-			memcpy(data->stash, rx_buf, rx_len);
+-			data->stash_len = rx_len;
++			frame->len = rx_len;
++			memcpy(frame->data, rx_buf, rx_len);
++			k_fifo_put(&data->rx_fifo, frame);
+ 			k_sem_give(&data->rx_sem);
+ 		}
+-		k_mutex_unlock(&data->lock);
+ 	}
+ 
+ 	return 0;

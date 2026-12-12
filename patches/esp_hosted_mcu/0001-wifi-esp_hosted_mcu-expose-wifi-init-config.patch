@@ -1,0 +1,213 @@
+diff --git a/drivers/wifi/esp_hosted_mcu/Kconfig.esp_hosted_mcu b/drivers/wifi/esp_hosted_mcu/Kconfig.esp_hosted_mcu
+index 9d2448ce2d2..987226054da 100644
+--- a/drivers/wifi/esp_hosted_mcu/Kconfig.esp_hosted_mcu
++++ b/drivers/wifi/esp_hosted_mcu/Kconfig.esp_hosted_mcu
+@@ -29,6 +29,124 @@ config NET_MGMT_EVENT_STACK_SIZE
+ config NET_RX_STACK_SIZE
+ 	default 2560
+ 
++menu "Wi-Fi init parameters"
++
++config WIFI_ESP_HOSTED_MCU_STATIC_RX_BUF_NUM
++	int "Static RX buffer count"
++	range 2 128
++	default 10
++	help
++	  Number of static RX buffers requested from the coprocessor's
++	  esp_wifi_init(). Each buffer uses about 1.6 KB of coprocessor RAM.
++
++config WIFI_ESP_HOSTED_MCU_DYNAMIC_RX_BUF_NUM
++	int "Dynamic RX buffer count"
++	range 0 1024
++	default 32
++	help
++	  Number of dynamic RX buffers; 0 means unlimited.
++
++config WIFI_ESP_HOSTED_MCU_TX_BUF_TYPE
++	int "TX buffer type (0: static, 1: dynamic)"
++	range 0 1
++	default 1
++
++config WIFI_ESP_HOSTED_MCU_STATIC_TX_BUF_NUM
++	int "Static TX buffer count"
++	range 0 64
++	default 0
++	help
++	  Used when the TX buffer type is static.
++
++config WIFI_ESP_HOSTED_MCU_DYNAMIC_TX_BUF_NUM
++	int "Dynamic TX buffer count"
++	range 0 128
++	default 32
++	help
++	  Used when the TX buffer type is dynamic.
++
++config WIFI_ESP_HOSTED_MCU_CSI
++	bool "Channel State Information"
++	default n
++
++config WIFI_ESP_HOSTED_MCU_AMPDU_RX
++	bool "A-MPDU RX"
++	default y
++	help
++	  A-MPDU/Block-Ack RX aggregation. Disable when interoperability
++	  or packet-loss performance matters more than peak throughput.
++
++config WIFI_ESP_HOSTED_MCU_AMPDU_TX
++	bool "A-MPDU TX"
++	default y
++	help
++	  A-MPDU/Block-Ack TX aggregation. Disable when interoperability
++	  or packet-loss performance matters more than peak throughput.
++
++config WIFI_ESP_HOSTED_MCU_AMSDU_TX
++	bool "A-MSDU TX"
++	default n
++
++config WIFI_ESP_HOSTED_MCU_NVS
++	bool "Store Wi-Fi calibration data in NVS"
++	default y
++
++config WIFI_ESP_HOSTED_MCU_NANO
++	bool "Nano Wi-Fi format"
++	default n
++
++config WIFI_ESP_HOSTED_MCU_RX_BA_WIN
++	int "RX Block-Ack window size"
++	range 2 64
++	default 6
++	help
++	  Ignored by the coprocessor while A-MPDU RX is disabled.
++
++config WIFI_ESP_HOSTED_MCU_TASK_CORE_ID
++	int "Wi-Fi task core ID"
++	range 0 1
++	default 0
++
++config WIFI_ESP_HOSTED_MCU_BEACON_MAX_LEN
++	int "Soft-AP beacon maximum length"
++	range 752 1256
++	default 752
++
++config WIFI_ESP_HOSTED_MCU_MGMT_SBUF_NUM
++	int "Management short buffer count"
++	range 6 32
++	default 32
++
++config WIFI_ESP_HOSTED_MCU_STA_DISCONNECTED_PM
++	bool "Power management while disconnected"
++	default y
++
++config WIFI_ESP_HOSTED_MCU_ESPNOW_MAX_ENCRYPT_NUM
++	int "Maximum encrypted ESP-NOW peers"
++	range 0 17
++	default 7
++
++config WIFI_ESP_HOSTED_MCU_RX_MGMT_BUF_TYPE
++	int "RX management buffer type (0: static, 1: dynamic)"
++	range 0 1
++	default 0
++
++config WIFI_ESP_HOSTED_MCU_RX_MGMT_BUF_NUM
++	int "RX management buffer count"
++	range 1 32
++	default 5
++
++config WIFI_ESP_HOSTED_MCU_TX_HETB_QUEUE_NUM
++	int "TX HE-TB queue count"
++	range 0 3
++	default 3
++
++config WIFI_ESP_HOSTED_MCU_DUMP_HESIGB
++	bool "Dump HE-SIG-B"
++	default n
++
++endmenu # Wi-Fi init parameters
++
+ config WIFI_ESP_HOSTED_MCU_AP_STA_MODE
+ 	bool "Soft-AP interface support"
+ 	default y if WIFI_USAGE_MODE_STA_AP || WIFI_USAGE_MODE_AP
+diff --git a/drivers/wifi/esp_hosted_mcu/esp_hosted_mcu.c b/drivers/wifi/esp_hosted_mcu/esp_hosted_mcu.c
+index e6ffb460c31..ad850fa6a56 100644
+--- a/drivers/wifi/esp_hosted_mcu/esp_hosted_mcu.c
++++ b/drivers/wifi/esp_hosted_mcu/esp_hosted_mcu.c
+@@ -901,46 +901,49 @@ static void esp_hosted_mcu_iface_init(struct net_if *iface)
+ }
+ 
+ /*
+- * Fill the WifiInit request with the coprocessor's default esp_wifi init config.
+- * These mirror WIFI_INIT_CONFIG_DEFAULT() on an HE-capable coprocessor; the magic
+- * and non-zero buffer counts are what esp_wifi_init validates.
++ * Fill the WifiInit request with the esp_wifi init parameters sent to the
++ * coprocessor.  Most fields are passed through to the coprocessor's
++ * esp_wifi_init() and override its Kconfig defaults, so they are exposed as
++ * host Kconfig options.  Keep them within the limits of the coprocessor
++ * build and its RAM; invalid buffer counts or a wrong magic make WifiInit
++ * fail and the Wi-Fi interface never comes up.
+  *
+- * These values are a fixed contract with the coprocessor firmware, not host
+- * tunables. The magic word and the buffer counts must match what the flashed
+- * coprocessor build expects, so esp_wifi_init on the coprocessor accepts the
+- * request. Do not change any field, and do not expose these as configuration,
+- * without matching the change to the specific coprocessor firmware in use: a
+- * mismatch makes WifiInit fail and the Wi-Fi interface never comes up.
++ * The magic word is fixed: it must equal the coprocessor's
++ * WIFI_INIT_CONFIG_MAGIC.  cache_tx_buf_num and feature_caps are also left
++ * at the coprocessor default because the coprocessor handles them specially
++ * depending on whether it was built with cache TX buffers.
+  */
+ static void esp_hosted_mcu_default_init_config(Rpc_Req_WifiInit *init)
+ {
+ 	wifi_init_config *cfg = &init->cfg;
+ 
+ 	init->has_cfg = true;
+-	cfg->static_rx_buf_num = 10;
+-	cfg->dynamic_rx_buf_num = 32;
+-	cfg->tx_buf_type = 1;
+-	cfg->static_tx_buf_num = 0;
+-	cfg->dynamic_tx_buf_num = 32;
++	cfg->static_rx_buf_num = CONFIG_WIFI_ESP_HOSTED_MCU_STATIC_RX_BUF_NUM;
++	cfg->dynamic_rx_buf_num = CONFIG_WIFI_ESP_HOSTED_MCU_DYNAMIC_RX_BUF_NUM;
++	cfg->tx_buf_type = CONFIG_WIFI_ESP_HOSTED_MCU_TX_BUF_TYPE;
++	cfg->static_tx_buf_num = CONFIG_WIFI_ESP_HOSTED_MCU_STATIC_TX_BUF_NUM;
++	cfg->dynamic_tx_buf_num = CONFIG_WIFI_ESP_HOSTED_MCU_DYNAMIC_TX_BUF_NUM;
+ 	cfg->cache_tx_buf_num = 0;
+-	cfg->csi_enable = 0;
+-	cfg->ampdu_rx_enable = 1;
+-	cfg->ampdu_tx_enable = 1;
+-	cfg->amsdu_tx_enable = 0;
+-	cfg->nvs_enable = 1;
+-	cfg->nano_enable = 0;
+-	cfg->rx_ba_win = 6;
+-	cfg->wifi_task_core_id = 0;
+-	cfg->beacon_max_len = 752;
+-	cfg->mgmt_sbuf_num = 32;
++	cfg->csi_enable = IS_ENABLED(CONFIG_WIFI_ESP_HOSTED_MCU_CSI);
++	cfg->ampdu_rx_enable = IS_ENABLED(CONFIG_WIFI_ESP_HOSTED_MCU_AMPDU_RX);
++	cfg->ampdu_tx_enable = IS_ENABLED(CONFIG_WIFI_ESP_HOSTED_MCU_AMPDU_TX);
++	cfg->amsdu_tx_enable = IS_ENABLED(CONFIG_WIFI_ESP_HOSTED_MCU_AMSDU_TX);
++	cfg->nvs_enable = IS_ENABLED(CONFIG_WIFI_ESP_HOSTED_MCU_NVS);
++	cfg->nano_enable = IS_ENABLED(CONFIG_WIFI_ESP_HOSTED_MCU_NANO);
++	cfg->rx_ba_win = CONFIG_WIFI_ESP_HOSTED_MCU_RX_BA_WIN;
++	cfg->wifi_task_core_id = CONFIG_WIFI_ESP_HOSTED_MCU_TASK_CORE_ID;
++	cfg->beacon_max_len = CONFIG_WIFI_ESP_HOSTED_MCU_BEACON_MAX_LEN;
++	cfg->mgmt_sbuf_num = CONFIG_WIFI_ESP_HOSTED_MCU_MGMT_SBUF_NUM;
+ 	cfg->feature_caps = 1;
+-	cfg->sta_disconnected_pm = 1;
+-	cfg->espnow_max_encrypt_num = 7;
++	cfg->sta_disconnected_pm =
++		IS_ENABLED(CONFIG_WIFI_ESP_HOSTED_MCU_STA_DISCONNECTED_PM);
++	cfg->espnow_max_encrypt_num =
++		CONFIG_WIFI_ESP_HOSTED_MCU_ESPNOW_MAX_ENCRYPT_NUM;
+ 	cfg->magic = ESP_HOSTED_MCU_WIFI_INIT_MAGIC;
+-	cfg->rx_mgmt_buf_type = 0;
+-	cfg->rx_mgmt_buf_num = 5;
+-	cfg->tx_hetb_queue_num = 3;
+-	cfg->dump_hesigb_enable = 0;
++	cfg->rx_mgmt_buf_type = CONFIG_WIFI_ESP_HOSTED_MCU_RX_MGMT_BUF_TYPE;
++	cfg->rx_mgmt_buf_num = CONFIG_WIFI_ESP_HOSTED_MCU_RX_MGMT_BUF_NUM;
++	cfg->tx_hetb_queue_num = CONFIG_WIFI_ESP_HOSTED_MCU_TX_HETB_QUEUE_NUM;
++	cfg->dump_hesigb_enable = IS_ENABLED(CONFIG_WIFI_ESP_HOSTED_MCU_DUMP_HESIGB);
+ }
+ 
+ /* Register with the core and run the coprocessor esp_wifi init sequence. */

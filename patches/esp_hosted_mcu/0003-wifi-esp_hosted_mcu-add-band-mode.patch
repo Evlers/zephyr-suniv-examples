@@ -1,0 +1,138 @@
+diff --git a/drivers/misc/esp_hosted_mcu/esp_hosted_mcu.c b/drivers/misc/esp_hosted_mcu/esp_hosted_mcu.c
+index 8289f5994fa..c75025ad881 100644
+--- a/drivers/misc/esp_hosted_mcu/esp_hosted_mcu.c
++++ b/drivers/misc/esp_hosted_mcu/esp_hosted_mcu.c
+@@ -259,6 +259,8 @@ static int esp_hosted_mcu_resp_status(const Rpc *resp)
+ 		return resp->payload.resp_wifi_init.resp;
+ 	case RpcId_Resp_WifiStart:
+ 		return resp->payload.resp_wifi_start.resp;
++	case RpcId_Resp_WifiSetBandMode:
++		return resp->payload.resp_wifi_set_bandmode.resp;
+ 	case RpcId_Resp_WifiStop:
+ 		return resp->payload.resp_wifi_stop.resp;
+ 	case RpcId_Resp_WifiSetConfig:
+diff --git a/drivers/wifi/esp_hosted_mcu/Kconfig.esp_hosted_mcu b/drivers/wifi/esp_hosted_mcu/Kconfig.esp_hosted_mcu
+index 987226054da..04767a832df 100644
+--- a/drivers/wifi/esp_hosted_mcu/Kconfig.esp_hosted_mcu
++++ b/drivers/wifi/esp_hosted_mcu/Kconfig.esp_hosted_mcu
+@@ -145,6 +145,30 @@ config WIFI_ESP_HOSTED_MCU_DUMP_HESIGB
+ 	bool "Dump HE-SIG-B"
+ 	default n
+ 
++choice WIFI_ESP_HOSTED_MCU_BAND_MODE
++	prompt "Coprocessor Wi-Fi band mode"
++	default WIFI_ESP_HOSTED_MCU_BAND_MODE_AUTO
++	help
++	  Band mode sent to the coprocessor after Wi-Fi start.
++	  The values match esp_wifi_band_mode_t: 2.4 GHz only = 1,
++	  5 GHz only = 2, 2.4 GHz + 5 GHz (auto) = 3.
++
++	  AUTO enables both bands on a dual-band coprocessor (ESP32-C5).
++	  A single-band coprocessor (ESP32-C3/C6) may reject AUTO; the
++	  driver logs the returned error and keeps the coprocessor's
++	  default 2.4 GHz operation.
++
++config WIFI_ESP_HOSTED_MCU_BAND_MODE_AUTO
++	bool "2.4 GHz + 5 GHz (auto)"
++
++config WIFI_ESP_HOSTED_MCU_BAND_MODE_2G
++	bool "2.4 GHz only"
++
++config WIFI_ESP_HOSTED_MCU_BAND_MODE_5G
++	bool "5 GHz only"
++
++endchoice
++
+ endmenu # Wi-Fi init parameters
+ 
+ config WIFI_ESP_HOSTED_MCU_AP_STA_MODE
+diff --git a/drivers/wifi/esp_hosted_mcu/esp_hosted_mcu.c b/drivers/wifi/esp_hosted_mcu/esp_hosted_mcu.c
+index ad850fa6a56..12b91a27f4b 100644
+--- a/drivers/wifi/esp_hosted_mcu/esp_hosted_mcu.c
++++ b/drivers/wifi/esp_hosted_mcu/esp_hosted_mcu.c
+@@ -251,6 +251,27 @@ static enum wifi_security_type esp_hosted_mcu_map_security(int authmode)
+ 	}
+ }
+ 
++/*
++ * wifi_band_mode_t values used by the SetBandMode RPC:
++ * 1 = 2.4 GHz only, 2 = 5 GHz only, 3 = 2.4 GHz + 5 GHz (auto).
++ */
++static uint32_t esp_hosted_mcu_band_mode(void)
++{
++	if (IS_ENABLED(CONFIG_WIFI_ESP_HOSTED_MCU_BAND_MODE_5G)) {
++		return 2;
++	}
++	if (IS_ENABLED(CONFIG_WIFI_ESP_HOSTED_MCU_BAND_MODE_2G)) {
++		return 1;
++	}
++	return 3;
++}
++
++/* The AP record only carries a channel; 5 GHz channels start above 14. */
++static enum wifi_frequency_bands esp_hosted_mcu_channel_band(uint8_t channel)
++{
++	return (channel > 14) ? WIFI_FREQ_BAND_5_GHZ : WIFI_FREQ_BAND_2_4_GHZ;
++}
++
+ static int esp_hosted_mcu_scan(const struct device *dev, struct net_if *iface,
+ 			       struct wifi_scan_params *params, scan_result_cb_t cb)
+ {
+@@ -313,7 +334,7 @@ static int esp_hosted_mcu_scan(const struct device *dev, struct net_if *iface,
+ 		memcpy(res.mac, ap->bssid.bytes, res.mac_length);
+ 		res.channel = ap->primary;
+ 		res.rssi = ap->rssi;
+-		res.band = WIFI_FREQ_BAND_2_4_GHZ;
++		res.band = esp_hosted_mcu_channel_band(res.channel);
+ 		res.security = esp_hosted_mcu_map_security(ap->authmode);
+ 
+ 		cb(iface, 0, &res);
+@@ -772,7 +793,7 @@ static int esp_hosted_mcu_iface_status(const struct device *dev, struct net_if *
+ 	const wifi_ap_record *ap;
+ 	int ret;
+ 
+-	status->band = WIFI_FREQ_BAND_2_4_GHZ;
++	status->band = WIFI_FREQ_BAND_UNKNOWN;
+ 	status->link_mode = WIFI_LINK_MODE_UNKNOWN;
+ 	status->mfp = WIFI_MFP_DISABLE;
+ 	status->iface_mode = (itf == ESP_HOSTED_MCU_IFACE_AP) ? WIFI_MODE_AP : WIFI_MODE_INFRA;
+@@ -809,6 +830,7 @@ static int esp_hosted_mcu_iface_status(const struct device *dev, struct net_if *
+ 	memcpy(status->ssid, ap->ssid.bytes, status->ssid_len);
+ 	memcpy(status->bssid, ap->bssid.bytes, MIN(ap->bssid.size, WIFI_MAC_ADDR_LEN));
+ 	status->channel = ap->primary;
++	status->band = esp_hosted_mcu_channel_band(status->channel);
+ 	status->rssi = ap->rssi;
+ 	status->security = esp_hosted_mcu_map_security(ap->authmode);
+ 	status->link_mode = esp_hosted_mcu_link_mode(ap->bitmask, ap->has_he_ap);
+@@ -952,6 +974,7 @@ static int esp_hosted_mcu_wifi_init(const struct device *dev)
+ 	struct esp_hosted_mcu_data *data = dev->data;
+ 	Rpc req = Rpc_init_zero;
+ 	Rpc resp = Rpc_init_zero;
++	int ret;
+ 
+ 	if (!device_is_ready(DEVICE_DT_GET(DT_INST_PARENT(0)))) {
+ 		LOG_ERR("esp-hosted-mcu core not ready");
+@@ -1008,6 +1031,23 @@ static int esp_hosted_mcu_wifi_init(const struct device *dev)
+ 		return -EIO;
+ 	}
+ 
++	/*
++	 * Select the coprocessor band mode.  A single-band coprocessor
++	 * (ESP32-C3/C6) rejects AUTO; keep the interface usable by logging
++	 * the coprocessor error and leaving its default 2.4 GHz mode.
++	 */
++	req = (Rpc)Rpc_init_zero;
++	req.msg_id = RpcId_Req_WifiSetBandMode;
++	req.which_payload = Rpc_req_wifi_set_bandmode_tag;
++	req.payload.req_wifi_set_bandmode.bandmode = esp_hosted_mcu_band_mode();
++	ret = esp_hosted_mcu_rpc_call(&req, &resp, ESP_HOSTED_MCU_RPC_TIMEOUT);
++	if (ret) {
++		LOG_WRN("coprocessor SetBandMode(%u) failed (%d); keeping default band",
++			esp_hosted_mcu_band_mode(), ret);
++	} else {
++		LOG_INF("coprocessor band mode %u", esp_hosted_mcu_band_mode());
++	}
++
+ 	return 0;
+ }
+ 

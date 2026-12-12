@@ -1,0 +1,4 @@
+# Patch series applied by apply.py, one directory name per line, in order.
+# A directory under patches/ that is not listed here is applied last,
+# alphabetically.
+esp_hosted_mcu
