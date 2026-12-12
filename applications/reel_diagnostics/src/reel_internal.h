@@ -53,6 +53,24 @@ int reel_quick_dma(const char **detail);
 int reel_quick_gpio(const char **detail);
 int reel_quick_pmic(const char **detail);
 
+/* A single MSC LUN routes to the currently selected physical disk. */
+#define REEL_USB_STORAGE_DISK "REEL"
+
+struct reel_usb_storage_info {
+	enum reel_usb_storage_medium selected;
+	const char *media;
+	bool ready;
+	bool mounted;
+	bool host;
+	uint64_t capacity_bytes;
+	const char *reason;
+};
+
+bool reel_usb_device_enabled(void);
+int reel_usb_storage_init(void);
+void reel_usb_storage_get_info(struct reel_usb_storage_info *out);
+void reel_usb_storage_host_attached(bool attached);
+
 /*
  * Enable or disable the BQ24259 OTG boost that supplies VBUS to the USB
  * Type-C connector.  Used by the USB host build to keep the port powered

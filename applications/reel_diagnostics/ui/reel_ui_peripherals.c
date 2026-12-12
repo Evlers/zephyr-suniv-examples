@@ -103,17 +103,62 @@ void reel_ui_show_storage(void)
     reel_ui_footer("运行读取校验", REEL_START);
 }
 
+static void show_usb_device(void)
+{
+    static const char *const names[] = { "SPI NOR", "TF 卡" };
+    const int half = (CW - 12) / 2;
+
+    reel_ui_hero(155, 126, LV_SYMBOL_USB, "USB 大容量存储", false);
+    for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+        reel_ui.usb_media_buttons[i] =
+            reel_ui_button(reel_ui.screen, M + (int)i * (half + 12), 300, half, 52, names[i],
+                           false, reel_ui_request, reel_ui_binding(REEL_USB_SELECT_MEDIA, i));
+    }
+    reel_ui_row(368, 50, "总容量", 1);
+    reel_ui_row(426, 50, "介质状态", 2);
+    reel_ui_row(484, 50, "访问状态", 3);
+
+    lv_obj_t *guide = reel_ui_box(reel_ui.screen, M, 552, CW, 95, CARD, 16);
+    reel_ui_label(guide, 18, 14, CW - 36, "导入媒体文件", &reel_font_body, INK);
+    reel_ui.usb_guide = reel_ui_label(guide, 18, 51, CW - 36, "", &reel_font_body, MUTED);
+    reel_ui.feedback = reel_ui_label(reel_ui.screen, M + 2, 666, CW - 4, "", &reel_font_body, MUTED);
+    reel_ui.primary = reel_ui_button(reel_ui.screen, M + half + 12, 708, half, 66, "检查介质",
+                                    false, reel_ui_request, reel_ui_binding(REEL_START, 0));
+    lv_obj_t *share = reel_ui_button(reel_ui.screen, M, 708, half, 66, "开启共享",
+                                    true, reel_ui_request, reel_ui_binding(REEL_USB_SHARE, 0));
+    reel_ui.usb_share_label = lv_obj_get_child(share, 0);
+}
+
+void reel_ui_update_usb_device(const reel_view_t *view)
+{
+    for (unsigned i = 0; i < 2; ++i) {
+        lv_obj_t *button = reel_ui.usb_media_buttons[i];
+        bool active = i == (unsigned)view->usb_tf_selected;
+
+        lv_obj_set_style_bg_color(button, reel_ui_color(active ? ACCENT : SOFT), 0);
+        lv_obj_set_style_text_color(lv_obj_get_child(button, 0), reel_ui_color(active ? WHITE : INK), 0);
+    }
+    reel_ui_set_text(reel_ui.usb_share_label, view->usb_sharing ? "停止共享" : "开启共享");
+    reel_ui_set_text(reel_ui.usb_guide, view->usb_host_access ?
+                     "在电脑上安全弹出，再停止共享" : "选择介质后，可通过 USB 导入文件");
+}
+
 void reel_ui_show_usb(void)
 {
-    bool host = reel_ui.page == REEL_USB_HOST;
-    reel_view_t v = {0};
     reel_ui_header("USB");
     reel_ui_tabs("设备", REEL_USB_DEVICE, "主机", REEL_USB_HOST);
-    reel_ui_hero(155, 153, LV_SYMBOL_USB, host ? "主机模式" : "设备模式", false);
-    reel_ui_row(344, 56, reel_ui.port.simulated ? (host ? "设备类型" : "枚举状态") : "控制器", 0);
-    reel_ui_row(411, 56, reel_ui.port.simulated ? (host ? "文件系统" : "接口") : "编译模式", 1);
-    reel_ui_row(478, 56, reel_ui.port.simulated ? (host ? "可用容量" : "串口回环") : (host ? "设备容量" : "回环字节"), 2);
-    if (host && !reel_ui.port.simulated) {
+    if (reel_ui.page == REEL_USB_DEVICE) {
+        show_usb_device();
+        return;
+    }
+
+    reel_ui_hero(155, 153, LV_SYMBOL_USB, "主机模式", false);
+    reel_ui_row(344, 56, reel_ui.port.simulated ? "设备类型" : "控制器", 0);
+    reel_ui_row(411, 56, reel_ui.port.simulated ? "文件系统" : "编译模式", 1);
+    reel_ui_row(478, 56, reel_ui.port.simulated ? "可用容量" : "设备容量", 2);
+    if (!reel_ui.port.simulated) {
+        reel_view_t v = {0};
+
         reel_ui.port.read(reel_ui.port.context, reel_ui.page, &v);
         reel_ui_row(545, 56, "OTG 供电", 3);
         const char *label = !v.otg_power_valid ? "OTG 状态不可用" :
@@ -123,12 +168,11 @@ void reel_ui_show_usb(void)
                reel_ui_request, reel_ui_binding(REEL_USB_OTG, 0));
 
         reel_ui.otg_button_label = lv_obj_get_child(otg, 0);
-    }
-    if (host && reel_ui.port.simulated) {
+    } else {
         reel_ui_leading_row(reel_ui.screen, 564, 60, "浏览文件", LV_SYMBOL_DIRECTORY,
                     reel_ui_request, reel_ui_binding(REEL_HOST_FILES, 0));
     }
-    reel_ui_footer(reel_ui.port.simulated ? (host ? "运行读取校验" : "启动回环") : (host ? "读取 U 盘首块" : "检查串口回环"), REEL_START);
+    reel_ui_footer(reel_ui.port.simulated ? "运行读取校验" : "读取 U 盘首块", REEL_START);
 }
 
 static void video_channel(lv_event_t *event)

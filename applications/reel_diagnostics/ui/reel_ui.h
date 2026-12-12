@@ -28,7 +28,8 @@ typedef enum {
     REEL_START, REEL_STOP, REEL_REFRESH, REEL_BACKLIGHT, REEL_AUDIO_LEVEL,
     REEL_AUDIO_LOOP, REEL_TF_WRITE, REEL_HOST_FILES, REEL_CHARGER_FAULT,
     REEL_CHARGER_OTG, REEL_USB_OTG, REEL_GAUGE_ALERT, REEL_VIDEO_INPUT, REEL_CSI_CAPTURE,
-    REEL_WIFI_SCAN, REEL_INTERFACE_TEST, REEL_FULL_PATTERN, REEL_WIFI_DISCONNECT
+    REEL_WIFI_SCAN, REEL_INTERFACE_TEST, REEL_FULL_PATTERN, REEL_WIFI_DISCONNECT,
+    REEL_USB_SELECT_MEDIA, REEL_USB_SHARE
 } reel_action_t;
 
 #define REEL_FIELD_COUNT 8
@@ -66,6 +67,9 @@ typedef struct {
     bool otg_power;
     bool otg_power_valid;
     bool otg_external;
+    bool usb_tf_selected;
+    bool usb_sharing;
+    bool usb_host_access;
     uint32_t disabled_actions;
     /* Borrowed alongside the view strings, ordered for display by the backend. */
     const reel_wifi_network_t *networks;

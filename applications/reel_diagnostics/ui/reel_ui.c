@@ -77,6 +77,9 @@ static void update(lv_timer_t *timer)
     for (unsigned i = 0; i < REEL_FIELD_COUNT; ++i) {
         reel_ui_set_text(reel_ui.fields[i], v.fields[i]);
     }
+    if (reel_ui.page == REEL_USB_DEVICE) {
+        reel_ui_update_usb_device(&v);
+    }
     if (reel_ui.page == REEL_USB_HOST && reel_ui.otg_button_label) {
         const char *label = !v.otg_power_valid ? "OTG 状态不可用" :
                             v.otg_power ? "关闭 OTG 供电" :
@@ -144,6 +147,8 @@ void reel_ui_open(reel_page_t page)
     reel_ui.capture = reel_ui.slider_value = NULL;
     reel_ui.slider = NULL;
     reel_ui.otg_button_label = NULL;
+    reel_ui.usb_share_label = reel_ui.usb_guide = NULL;
+    memset(reel_ui.usb_media_buttons, 0, sizeof(reel_ui.usb_media_buttons));
     reel_ui.control_count = 0;
     memset(reel_ui.fields, 0, sizeof(reel_ui.fields));
     memset(reel_ui.checks, 0, sizeof(reel_ui.checks));

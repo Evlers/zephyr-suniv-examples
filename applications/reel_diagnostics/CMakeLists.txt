@@ -38,3 +38,7 @@ endif()
 if(CONFIG_UDC_MUSB_SUNIV)
     target_sources(app PRIVATE src/reel_usb_device.c)
 endif()
+
+if(CONFIG_USBD_MSC_CLASS)
+    target_sources(app PRIVATE src/reel_usb_storage.c)
+endif()

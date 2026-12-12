@@ -26,6 +26,7 @@ struct reel_ui_state {
     lv_obj_t *fields[REEL_FIELD_COUNT], *checks[REEL_SELF_COUNT], *badge;
     lv_obj_t *slider;
     lv_obj_t *otg_button_label;
+    lv_obj_t *usb_media_buttons[2], *usb_share_label, *usb_guide;
     struct { lv_obj_t *obj; reel_action_t action; } controls[8];
     unsigned control_count;
     bool route_pending;
@@ -67,6 +68,7 @@ void reel_ui_show_power(void);
 void reel_ui_show_audio(void);
 void reel_ui_show_storage(void);
 void reel_ui_show_usb(void);
+void reel_ui_update_usb_device(const reel_view_t *view);
 void reel_ui_show_wifi(void);
 void reel_ui_show_video(void);
 void reel_ui_show_system(void);

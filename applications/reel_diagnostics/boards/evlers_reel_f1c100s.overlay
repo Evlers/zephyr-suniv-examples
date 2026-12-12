@@ -18,7 +18,18 @@
 
 zephyr_udc0: &usb_otg {
 	status = "okay";
-	cdc_acm_uart0: cdc-acm-uart0 {
-		compatible = "zephyr,cdc-acm-uart";
+};
+
+/*
+ * Block device on the NOR storage partition. The flash disk cache must cover
+ * the largest erase block (64 KiB on the W25Q128) so a host sector write can
+ * read-modify-erase-write the containing block safely.
+ */
+/ {
+	msc_disk0: msc_disk0 {
+		compatible = "zephyr,flash-disk";
+		partition = <&storage_partition>;
+		disk-name = "NAND";
+		cache-size = <65536>;
 	};
 };

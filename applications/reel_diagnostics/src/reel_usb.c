@@ -24,7 +24,7 @@
 #if IS_ENABLED(CONFIG_UDC_MUSB_SUNIV)
 #define REEL_HAS_UDC 1
 int reel_usb_device_start(void);
-void reel_usb_device_state(bool *enumerated, uint32_t *echo_bytes);
+bool reel_usb_device_enumerated(void);
 static const struct device *const udc_dev = DEVICE_DT_GET(DT_NODELABEL(zephyr_udc0));
 #else
 #define REEL_HAS_UDC 0
@@ -169,7 +169,8 @@ int reel_usb_init(void)
 #endif
 	atomic_set(&stack_ready, ret == 0);
 	if (ret == 0) {
-		printk("reel: USB %s ready\n", REEL_HAS_UHC ? "Host MSC" : "Device CDC ACM");
+		printk("reel: USB %s ready\n",
+		       REEL_HAS_UHC ? "Host MSC" : "Device MSC (" REEL_USB_STORAGE_DISK ")");
 	} else if (ret != -ENOTSUP) {
 		printk("reel: USB init failed (%d)\n", ret);
 	}
@@ -220,10 +221,21 @@ int reel_usb_get_info(struct reel_usb_info *out)
 	}
 
 #if REEL_HAS_UDC
+	struct reel_usb_storage_info storage;
+
 	out->mode = REEL_USB_MODE_DEVICE;
 	out->controller = udc_dev->name;
 	out->controller_ready = device_is_ready(udc_dev);
-	reel_usb_device_state(&out->enumerated, &out->echo_bytes);
+	out->enumerated = reel_usb_device_enumerated();
+	reel_usb_storage_get_info(&storage);
+	out->storage_selected = storage.selected;
+	out->storage_sharing = reel_usb_device_enabled();
+	out->storage_ready = storage.ready;
+	out->storage_mounted = storage.mounted;
+	out->storage_host = storage.host;
+	out->storage_media = storage.media;
+	out->storage_reason = storage.reason;
+	out->capacity_bytes = storage.capacity_bytes;
 	return 0;
 #elif REEL_HAS_UHC
 	struct usbh_msc_info disk;
@@ -240,6 +252,20 @@ int reel_usb_get_info(struct reel_usb_info *out)
 	return -ENOTSUP;
 #endif
 }
+
+#if !REEL_HAS_UDC
+int reel_usb_storage_select(enum reel_usb_storage_medium medium)
+{
+	ARG_UNUSED(medium);
+	return -ENOTSUP;
+}
+
+int reel_usb_device_set_enabled(bool enable)
+{
+	ARG_UNUSED(enable);
+	return -ENOTSUP;
+}
+#endif
 
 int reel_usb_test(void)
 {
@@ -259,7 +285,7 @@ int reel_usb_test(void)
 	struct reel_usb_info info;
 
 	reel_usb_get_info(&info);
-	return info.enumerated && info.echo_bytes ? 0 : -ENODATA;
+	return info.storage_ready && info.capacity_bytes > 0U ? 0 : -ENODATA;
 #else
 	return -ENOTSUP;
 #endif
@@ -273,7 +299,7 @@ int reel_quick_usb(const char **detail)
 		return -ENODEV;
 	}
 
-	*detail = "device controller ready; enumeration requires a USB host peer";
+	*detail = "MSC controller ready; medium state in `reel usb info`";
 	return 0;
 #elif REEL_HAS_UHC
 	if (!device_is_ready(uhc_dev)) {

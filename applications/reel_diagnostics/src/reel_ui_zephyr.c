@@ -28,7 +28,7 @@
 #define UI_REFRESH_MS 900
 
 BUILD_ASSERT(DT_PROP(DISPLAY_NODE, width) == 480 && DT_PROP(DISPLAY_NODE, height) == 800);
-BUILD_ASSERT(REEL_WIFI_DISCONNECT < 32);
+BUILD_ASSERT(REEL_USB_SHARE < 32);
 
 K_MUTEX_DEFINE(snapshot_lock);
 K_MSGQ_DEFINE(commands, sizeof(struct ui_command), 8, 4);
@@ -144,6 +144,12 @@ static void read_view(void *context, reel_page_t page, reel_view_t *view)
 	view->otg_power = view_copy.otg_power;
 	view->otg_power_valid = view_copy.otg_power_valid;
 	view->otg_external = view_copy.otg_external;
+	view->usb_tf_selected = view_copy.usb_tf_selected;
+	view->usb_sharing = view_copy.usb_sharing;
+	view->usb_host_access = view_copy.usb_host_access;
+	if (page == REEL_USB_DEVICE && pending) {
+		view->disabled_actions |= ACTION_BIT(REEL_USB_SELECT_MEDIA) | ACTION_BIT(REEL_USB_SHARE);
+	}
 	if (page == REEL_AUDIO) {
 		view->control_level = (uint8_t)atomic_get(&audio_level);
 	} else if (page == REEL_DISPLAY) {

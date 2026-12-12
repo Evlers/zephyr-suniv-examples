@@ -13,15 +13,24 @@ west build -p always -b evlers_reel/f1c100s \
     zephyr-suniv-examples/applications/reel_diagnostics
 ```
 
-默认镜像是 USB Device CDC ACM 回环；USB Host 使用独立配置：
+默认镜像使用 USB Device Mass Storage，启动时选择 SPI NOR 的 storage 分区。
+可以在设备页切换到 TF 卡。USB Host 使用独立配置。
 
 ```sh
-# device
+# device, SPI NOR storage partition (default)
 west build -p always -b evlers_reel/f1c100s \
     -d build/reel_diagnostics_usbdev \
     zephyr-suniv-examples/applications/reel_diagnostics -- \
     -DEXTRA_CONF_FILE=usb_device.conf \
     -DEXTRA_DTC_OVERLAY_FILE=boards/usb_device.overlay
+
+# device, select TF on boot
+west build -p always -b evlers_reel/f1c100s \
+    -d build/reel_diagnostics_usbdev_tf \
+    zephyr-suniv-examples/applications/reel_diagnostics -- \
+    -DEXTRA_CONF_FILE=usb_device.conf \
+    -DEXTRA_DTC_OVERLAY_FILE=boards/usb_device.overlay \
+    -DCONFIG_REEL_USB_STORAGE_MEDIA_TF=y
 
 # host
 west build -p always -b evlers_reel/f1c100s \
@@ -30,6 +39,34 @@ west build -p always -b evlers_reel/f1c100s \
     -DEXTRA_CONF_FILE=usb_host.conf \
     -DEXTRA_DTC_OVERLAY_FILE=boards/usb_host.overlay
 ```
+
+## USB Mass Storage
+
+USB Device 只向电脑导出一个介质。SPI NOR 使用 FAT 数据分区
+（0x900000，7 MiB），TF 卡使用 SDMMC。以下配置仅指定启动时的默认介质。
+
+- REEL_USB_STORAGE_MEDIA_NOR（默认）：SPI NOR。
+- REEL_USB_STORAGE_MEDIA_TF：TF 卡。
+
+在 LVGL 的「USB → 设备」点选「SPI NOR」或「TF 卡」。板端关闭正在使用的
+本地文件后再切换。切换会卸载当前卷并尝试挂载所选介质的 FAT 卷。
+电脑正在访问时，先在电脑上安全弹出，再点「停止共享」。
+切换介质后可点「开启共享」，使电脑重新枚举并访问所选介质。
+「检查介质」核对介质及容量。串口可用 `reel usb info` 查询状态。
+FAT 支持长文件名。SPI NOR 写入按 64 KiB 擦除块提交。
+本地 FAT 挂载与电脑访问互斥。停止共享后，板端同步缓存并重新挂载所选卷。
+文件的板端挂载路径为 SPI NOR 的 /NAND: 或 TF 卡的 /SD:。
+
+**不会自动格式化。** 挂载固定使用 `FS_MOUNT_FLAG_NO_FORMAT`；没有 FAT 卷时
+`reel usb mount` 返回 `-ENODEV`，`reel usb info` 提示
+`no FAT volume`。格式化是破坏性操作，只有显式
+执行 `reel usb format confirm` 才会擦除并创建 FAT。没有主机连接时也可以先用
+`reel usb disconnect` 断开电脑，本地格式化后再 `reel usb connect` 重新枚举。
+
+原来的 `storage` 分区是 LittleFS/裸数据时，电脑会显示未格式化，本地挂载也会
+返回 `-ENODEV`。迁移前先用 `reel storage nor read` 或其他方式备份；确认可以
+丢弃后，在本地执行 `reel usb format confirm`，或在电脑上由用户手动格式化。
+禁止在挂载失败时自动格式化。
 
 `EXTRA_CONF_FILE` 和 `EXTRA_DTC_OVERLAY_FILE` 的相对路径以应用目录为基准。
 需要全屏写入、blank 或纯串口调试时，追加 `-- -DCONFIG_REEL_DIAGNOSTICS_UI=n`；
@@ -47,6 +84,10 @@ reel audio info|tone [freq] [ms]|loopback [ms]
 reel storage nor info|test|read <offset> [len]
 reel storage tf info|test|read <sector>
 reel usb info
+reel usb mount | unmount
+reel usb select <nor|tf>
+reel usb disconnect | connect
+reel usb format confirm
 reel usb power on|off
 reel video csi|cvbs
 reel esp32
@@ -75,7 +116,7 @@ reel hang
 
 - 显示/背光、GT911 触摸（0x5D）、48 kHz 音频试音与回环
 - SPI NOR、TF 卡只读检查
-- USB Device CDC ACM 回环；Host 镜像支持 U 盘枚举和首块读取
+- USB Device MSC 导出 SPI NOR FAT 数据分区或 TF 卡，Host 镜像支持 U 盘枚举和首块读取
 - BQ24259 充电/OTG/BATFET、MAX17055 电量计、EA3056 四路电源
 - TWI0 扫描、DMA 内存复制、GPIO bank 状态
 - ESP32-C3、CVBS、CSI 目前为 `unsupported`

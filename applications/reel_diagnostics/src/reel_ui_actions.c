@@ -236,6 +236,33 @@ void reel_ui_run_command(const struct ui_command *command, struct ui_snapshot *v
 			v->result = REEL_NO_DEVICE;
 			return;
 		}
+	} else if (command->action == REEL_USB_SELECT_MEDIA && page == REEL_USB_DEVICE) {
+		enum reel_usb_storage_medium medium = (enum reel_usb_storage_medium)command->value;
+		struct reel_usb_info info;
+
+		ret = reel_usb_storage_select(medium);
+		message = "本地 FAT 已挂载";
+		if (ret == -EBUSY) {
+			strcpy(v->feedback, "请先安全弹出，再停止共享");
+			v->result = REEL_NO_DEVICE;
+			return;
+		}
+		if (ret != 0 && reel_usb_get_info(&info) == 0 &&
+		    info.mode == REEL_USB_MODE_DEVICE && info.storage_selected == medium) {
+			strcpy(v->feedback, !info.storage_ready ? "所选介质未就绪" : "所选介质的 FAT 未挂载");
+			v->result = REEL_NO_DEVICE;
+			return;
+		}
+	} else if (command->action == REEL_USB_SHARE && page == REEL_USB_DEVICE) {
+		struct reel_usb_info info;
+
+		ret = reel_usb_get_info(&info);
+		if (ret == 0 && info.mode == REEL_USB_MODE_DEVICE && info.stack_ready) {
+			ret = reel_usb_device_set_enabled(!info.storage_sharing);
+			message = info.storage_sharing ? "共享已停止" : "共享已开启";
+		} else {
+			ret = -ENOTSUP;
+		}
 	} else if (command->action == REEL_USB_OTG && page == REEL_USB_HOST) {
 		struct reel_usb_info info;
 
@@ -299,11 +326,9 @@ void reel_ui_run_command(const struct ui_command *command, struct ui_snapshot *v
 				ret = info.mode == (page == REEL_USB_HOST ? REEL_USB_MODE_HOST : REEL_USB_MODE_DEVICE) ?
 				      reel_usb_test() : -ENOTSUP;
 			}
-			message = page == REEL_USB_HOST ? "U 盘首块读取通过" : "串口回环通过";
-			if (ret == -ENODATA) {
-				strcpy(v->feedback, "请从电脑 USB 串口发送一段数据");
-				v->result = REEL_NO_DEVICE;
-				return;
+			message = page == REEL_USB_HOST ? "U 盘首块读取通过" : "已确认介质容量";
+			if (page == REEL_USB_DEVICE && ret == -ENODATA) {
+				ret = -ENOMEDIUM;
 			}
 			break;
 		}

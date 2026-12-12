@@ -665,13 +665,108 @@ static int cmd_usb_info(const struct shell *sh, size_t argc, char **argv)
 		return 0;
 	}
 
-	shell_print(sh, "mode=%s controller=%s ready=%d stack=%d enumerated=%d echo_bytes=%u",
+	shell_print(sh, "mode=%s controller=%s ready=%d stack=%d enumerated=%d",
 		    usb_mode_str(info.mode), info.controller != NULL ? info.controller : "-",
-		    info.controller_ready, info.stack_ready, info.enumerated, info.echo_bytes);
+		    info.controller_ready, info.stack_ready, info.enumerated);
+	if (info.mode == REEL_USB_MODE_DEVICE) {
+		shell_print(sh,
+			    "storage media=%s selected=%s sharing=%d ready=%d mounted=%d host=%d capacity=%llu MiB",
+			    info.storage_media != NULL ? info.storage_media : "-",
+			    info.storage_selected == REEL_USB_STORAGE_TF ? "TF" : "NOR",
+			    info.storage_sharing, info.storage_ready, info.storage_mounted,
+			    info.storage_host,
+			    (unsigned long long)(info.capacity_bytes / (1024ULL * 1024ULL)));
+		if (info.storage_reason != NULL) {
+			shell_print(sh, "storage reason: %s", info.storage_reason);
+		}
+	}
 	shell_print(sh, "OTG power=%d valid=%d external_vbus=%d",
 		    info.otg_power, info.otg_power_valid, info.external_vbus);
 	return 0;
 }
+
+#if IS_ENABLED(CONFIG_USBD_MSC_CLASS)
+static int cmd_usb_mount(const struct shell *sh, size_t argc, char **argv)
+{
+	int ret;
+
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+
+	ret = reel_usb_storage_mount();
+	shell_print(sh, "local FAT mount: %d", ret);
+	return ret;
+}
+
+static int cmd_usb_unmount(const struct shell *sh, size_t argc, char **argv)
+{
+	int ret;
+
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+
+	ret = reel_usb_storage_unmount();
+	shell_print(sh, "local FAT unmount: %d", ret);
+	return ret;
+}
+
+static int cmd_usb_select(const struct shell *sh, size_t argc, char **argv)
+{
+	enum reel_usb_storage_medium medium;
+	int ret;
+
+	if (argc != 2 ||
+	    (strcmp(argv[1], "nor") != 0 && strcmp(argv[1], "tf") != 0)) {
+		shell_print(sh, "usage: reel usb select <nor|tf>");
+		return -EINVAL;
+	}
+
+	medium = strcmp(argv[1], "tf") == 0 ? REEL_USB_STORAGE_TF :
+					      REEL_USB_STORAGE_NOR;
+	ret = reel_usb_storage_select(medium);
+	shell_print(sh, "select %s: %d", argv[1], ret);
+	return ret;
+}
+
+static int cmd_usb_disconnect(const struct shell *sh, size_t argc, char **argv)
+{
+	int ret;
+
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+
+	ret = reel_usb_device_set_enabled(false);
+	shell_print(sh, "USB device disconnect: %d", ret);
+	return ret;
+}
+
+static int cmd_usb_connect(const struct shell *sh, size_t argc, char **argv)
+{
+	int ret;
+
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+
+	ret = reel_usb_device_set_enabled(true);
+	shell_print(sh, "USB device connect: %d", ret);
+	return ret;
+}
+
+static int cmd_usb_format(const struct shell *sh, size_t argc, char **argv)
+{
+	int ret;
+
+	if (argc != 2 || strcmp(argv[1], "confirm") != 0) {
+		shell_print(sh, "usage: reel usb format confirm");
+		shell_print(sh, "erases the selected medium and creates a FAT volume");
+		return -EINVAL;
+	}
+
+	ret = reel_usb_storage_format();
+	shell_print(sh, "format: %d", ret);
+	return ret;
+}
+#endif
 
 static int cmd_usb_power(const struct shell *sh, size_t argc, char **argv)
 {
@@ -1394,6 +1489,16 @@ SHELL_STATIC_SUBCMD_SET_CREATE(storage_cmds,
 SHELL_STATIC_SUBCMD_SET_CREATE(usb_cmds,
 	SHELL_CMD(info, NULL, "Show USB role and controller state", cmd_usb_info),
 	SHELL_CMD_ARG(power, NULL, "Set host OTG power: power <on|off>", cmd_usb_power, 2, 0),
+#if IS_ENABLED(CONFIG_USBD_MSC_CLASS)
+	SHELL_CMD(mount, NULL, "Mount the local FAT volume", cmd_usb_mount),
+	SHELL_CMD(unmount, NULL, "Unmount the local FAT volume", cmd_usb_unmount),
+	SHELL_CMD_ARG(format, NULL, "Erase and create FAT: format confirm",
+		      cmd_usb_format, 2, 0),
+	SHELL_CMD_ARG(select, NULL, "Select MSC medium: select <nor|tf>",
+		      cmd_usb_select, 2, 0),
+	SHELL_CMD(disconnect, NULL, "Disconnect from the USB host", cmd_usb_disconnect),
+	SHELL_CMD(connect, NULL, "Reconnect to the USB host", cmd_usb_connect),
+#endif
 	SHELL_SUBCMD_SET_END);
 
 SHELL_STATIC_SUBCMD_SET_CREATE(video_cmds,

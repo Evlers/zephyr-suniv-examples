@@ -153,6 +153,50 @@ static void sample_storage(reel_page_t page, struct ui_snapshot *v)
 	strcpy(v->fields[3], v->result == REEL_PASS ? "通过" : v->result == REEL_FAIL ? "失败" : "待测试");
 }
 
+static void sample_usb_device(struct ui_snapshot *v, const struct reel_usb_info *info,
+                              bool selected)
+{
+	bool tf = info->storage_selected == REEL_USB_STORAGE_TF;
+
+	v->usb_tf_selected = tf;
+	v->usb_sharing = selected && info->storage_sharing;
+	v->usb_host_access = selected && (info->storage_host || info->enumerated);
+	v->disabled = 0U;
+	if (!v->enabled || v->usb_host_access) {
+		v->disabled |= ACTION_BIT(REEL_USB_SELECT_MEDIA);
+	}
+	if (!v->enabled) {
+		v->disabled |= ACTION_BIT(REEL_USB_SHARE);
+	}
+
+	strcpy(v->headline, !selected ? "USB 未启用" : !info->stack_ready ? "启动失败" :
+	       info->enumerated ? "已连接电脑" :
+	       info->storage_sharing ? "等待连接" : "本地存储");
+	strcpy(v->detail, !selected ? "需运行设备模式固件" : !info->stack_ready ? "MSC 启动失败" :
+	       !info->storage_ready ? (tf ? "请检查 TF 卡" : "存储介质未就绪") :
+	       info->storage_host ? "MSC · 电脑访问" : "MSC · FAT 存储");
+
+	memset(v->fields, 0, sizeof(v->fields));
+	if (!selected) {
+		return;
+	}
+
+	if (info->capacity_bytes > 0U) {
+		uint64_t bytes_per_unit = info->capacity_bytes >= (1ULL << 30) ?
+					  (1ULL << 30) : (1ULL << 20);
+		uint64_t tenths = info->capacity_bytes * 10U / bytes_per_unit;
+
+		snprintf(v->fields[1], sizeof(v->fields[1]), "%llu.%llu %s",
+			 (unsigned long long)(tenths / 10U),
+			 (unsigned long long)(tenths % 10U),
+			 bytes_per_unit == (1ULL << 30) ? "GiB" : "MiB");
+	}
+	strcpy(v->fields[2], info->storage_ready ? "就绪" : "未就绪");
+	strcpy(v->fields[3], info->storage_host ?
+	       (info->storage_mounted ? "正在交接" : "电脑占用") :
+	       info->storage_mounted ? "本地 FAT 已挂载" : "未挂载");
+}
+
 static void sample_usb(reel_page_t page, struct ui_snapshot *v)
 {
 	struct reel_usb_info info = {0};
@@ -161,23 +205,23 @@ static void sample_usb(reel_page_t page, struct ui_snapshot *v)
 	bool selected = ret == 0 && info.mode == (host ? REEL_USB_MODE_HOST : REEL_USB_MODE_DEVICE);
 
 	v->enabled = selected && info.stack_ready;
+	if (!host) {
+		sample_usb_device(v, &info, selected);
+		return;
+	}
+
 	v->otg_power = ret == 0 && info.otg_power;
 	v->otg_power_valid = ret == 0 && info.otg_power_valid;
 	v->otg_external = ret == 0 && info.external_vbus;
 	strcpy(v->headline, !selected ? "USB 未启用" : !info.stack_ready ? "启动失败" :
-	       info.enumerated ? (host ? "已识别 U 盘" : "已连接电脑") : "等待连接");
-	strcpy(v->detail, !selected ? "需运行对应 USB 固件" : host ? "MSC · 只读检查" : "CDC ACM · 串口回环");
+	       info.enumerated ? "已识别 U 盘" : "等待连接");
+	strcpy(v->detail, selected ? "MSC · 只读检查" : "需运行对应 USB 固件");
 	snprintf(v->fields[0], sizeof(v->fields[0]), "%s", selected ? info.controller : "—");
-	strcpy(v->fields[1], selected ? (host ? "Host" : "Device") : "—");
-	if (host) {
-		snprintf(v->fields[2], sizeof(v->fields[2]), "%lu MiB",
-			 (unsigned long)(info.capacity_bytes / (1024U * 1024U)));
-		strcpy(v->fields[3], !v->otg_power_valid ? "—" :
-		       v->otg_power ? "开" : v->otg_external ? "外部 VBUS" : "关");
-	} else {
-		snprintf(v->fields[2], sizeof(v->fields[2]), "%u B", info.echo_bytes);
-		v->fields[3][0] = '\0';
-	}
+	strcpy(v->fields[1], selected ? "Host" : "—");
+	snprintf(v->fields[2], sizeof(v->fields[2]), "%lu MiB",
+		 (unsigned long)(info.capacity_bytes / (1024U * 1024U)));
+	strcpy(v->fields[3], !v->otg_power_valid ? "—" :
+	       v->otg_power ? "开" : v->otg_external ? "外部 VBUS" : "关");
 }
 
 void reel_ui_sample(reel_page_t page, struct ui_snapshot *v)

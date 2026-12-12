@@ -30,6 +30,9 @@ struct ui_snapshot {
 	bool otg_power;
 	bool otg_power_valid;
 	bool otg_external;
+	bool usb_tf_selected;
+	bool usb_sharing;
+	bool usb_host_access;
 };
 
 struct ui_command {

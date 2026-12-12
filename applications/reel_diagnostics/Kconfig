@@ -71,4 +71,25 @@ config REEL_OTG_MIN_BATTERY_MV
 	help
 	  Require this cell voltage before applying the extra load of USB OTG.
 
+
+menu "USB device storage"
+
+choice REEL_USB_STORAGE_MEDIA
+	prompt "Initial USB Mass Storage medium"
+	depends on USBD_MSC_CLASS
+	default REEL_USB_STORAGE_MEDIA_NOR
+	help
+	  Initial local FAT and USB MSC medium after boot. Either medium can
+	  be selected at runtime when the host is not using the LUN.
+
+config REEL_USB_STORAGE_MEDIA_NOR
+	bool "SPI NOR storage partition (FAT)"
+
+config REEL_USB_STORAGE_MEDIA_TF
+	bool "TF card (FAT)"
+
+endchoice
+
+endmenu
+
 source "Kconfig.zephyr"

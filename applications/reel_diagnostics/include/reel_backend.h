@@ -325,6 +325,11 @@ enum reel_usb_mode {
 	REEL_USB_MODE_HOST,
 };
 
+enum reel_usb_storage_medium {
+	REEL_USB_STORAGE_NOR,
+	REEL_USB_STORAGE_TF,
+};
+
 struct reel_usb_info {
 	enum reel_usb_mode mode;
 	bool controller_ready;
@@ -334,13 +339,28 @@ struct reel_usb_info {
 	bool otg_power_valid;
 	bool external_vbus;
 	const char *controller;
-	uint32_t echo_bytes;
 	uint64_t capacity_bytes;
+
+	/* USB device storage (MSC) state. */
+	enum reel_usb_storage_medium storage_selected;
+	bool storage_sharing;
+	bool storage_ready;
+	bool storage_mounted;
+	bool storage_host;
+	const char *storage_media;
+	const char *storage_reason;
 };
 
 int reel_usb_get_info(struct reel_usb_info *out);
 int reel_usb_init(void);
 int reel_usb_test(void);
+
+/** Change the active FAT/MSC medium. Returns -EBUSY while exported to a host. */
+int reel_usb_storage_select(enum reel_usb_storage_medium medium);
+int reel_usb_storage_mount(void);
+int reel_usb_storage_unmount(void);
+int reel_usb_storage_format(void);
+int reel_usb_device_set_enabled(bool enable);
 
 /** Turn the host-mode BQ24259 OTG boost on or off. */
 int reel_usb_set_otg_power(bool enable);
