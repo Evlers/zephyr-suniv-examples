@@ -6,6 +6,7 @@
  * LVGL official demo on the Evlers Reel RGB panel and GT911 touch.  The demo
  * is selected at build time with the LV_Z_DEMO Kconfig choice.  CPU/FPS
  * monitoring and the LVGL shell are enabled by the application config.
+ * Display attachment lives in lv_port_disp.c.
  */
 
 #include <zephyr/device.h>
@@ -18,6 +19,7 @@
 #include <lvgl_zephyr.h>
 
 #include "app_watchdog.h"
+#include "lv_port_disp.h"
 
 static void start_demo(void)
 {
@@ -50,6 +52,7 @@ int main(void)
 	}
 
 	lvgl_lock();
+	(void)lv_port_disp_attach();
 	start_demo();
 	/* Ping from the UI tick: if LVGL stops running, the shared keeper stops
 	 * feeding wdt0 and the SoC resets. */

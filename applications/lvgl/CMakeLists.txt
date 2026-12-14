@@ -23,7 +23,9 @@ endfunction()
 
 target_sources(app PRIVATE
     src/main.c
+    src/lv_port_disp.c
     src/gt911_strap.c
+    src/gt911_config.c
     src/plane_overlay.c
     ${LVGL_DEMOS_DIR}/lv_demos.c
 )

@@ -26,4 +26,34 @@ config LV_Z_DEMO_KEYPAD_AND_ENCODER
 
 endchoice
 
+config LV_Z_SUNIV_DIRECT_SCANOUT_EXTFB
+	bool "Use application-owned framebuffers for LVGL direct mode"
+	depends on LVGL
+	select DISPLAY_SUNIV_FB_CALLER_OWNED
+	help
+	  Render LVGL DIRECT mode straight into two static framebuffers in the
+	  application's .bss.  The port's own VDB is then unused; configure
+	  LV_Z_VDB_SIZE=1 to keep it small.  The driver keeps no framebuffer
+	  (DISPLAY_SUNIV_INTERNAL_FB defaults to n).  The last flush presents
+	  the draw buffer without waiting with suniv_display_present_fb();
+	  the flush-wait callback fences it with
+	  suniv_display_wait_presented(), and the LVGL sync callback copies
+	  the unchanged areas from the last presented frame into the next
+	  draw buffer.  With LV_Z_DOUBLE_VDB=n only the first buffer is used
+	  and the panel scans it while LVGL redraws it (tearing).
+
+config LV_Z_SUNIV_DIRECT_SCANOUT_EXTFB3
+	bool "Triple-buffered direct scanout on top of the extfb path"
+	default n
+	depends on LV_Z_SUNIV_DIRECT_SCANOUT_EXTFB
+	depends on LV_Z_DOUBLE_VDB
+	help
+	  Add a third application-owned static framebuffer and give it to
+	  LVGL with lv_display_set_3rd_draw_buffer(), so the next frame can
+	  render while the previous one is still being scanned out.  The
+	  application declares three buffers to
+	  suniv_display_set_present_buffers(); the fence then allows at most
+	  two frames in flight.  Default off; when off the application builds
+	  the same two-buffer code as before.
+
 source "Kconfig.zephyr"
