@@ -178,12 +178,11 @@ static int cmd_stats(const struct shell *sh, size_t argc, char **argv)
 	}
 	shell_print(sh, "frames=%u swaps=%u vsync=%u vsync_timeouts=%u "
 		    "debe_load_timeouts=%u frame_drops=%u dma_copies=%u "
-		    "dma_fallbacks=%u front=%u back=%u brightness=%u blanked=%d",
+		    "dma_fallbacks=%u brightness=%u blanked=%d",
 		    stats.frame_count, stats.swap_count, stats.vsync_count,
 		    stats.vsync_timeouts, stats.debe_load_timeouts,
 		    stats.frame_drops, stats.dma_copy_count,
-		    stats.dma_fallback_count, stats.front, stats.back,
-		    stats.brightness, stats.blanked);
+		    stats.dma_fallback_count, stats.brightness, stats.blanked);
 	return 0;
 }
 
@@ -204,6 +203,9 @@ static int cmd_info(const struct shell *sh, size_t argc, char **argv)
 		    caps.x_resolution, caps.y_resolution,
 		    caps.current_pixel_format == PIXEL_FORMAT_ARGB_8888 ? "ARGB8888" :
 		    caps.current_pixel_format == PIXEL_FORMAT_RGB_888 ? "RGB888" : "RGB565");
+	shell_print(sh, "screen_info: 0x%x%s", caps.screen_info,
+		    (caps.screen_info & SCREEN_INFO_DOUBLE_BUFFER) ?
+			    " (double-buffer)" : "");
 	shell_print(sh, "framebuffer: %p", display_get_framebuffer(display));
 	return 0;
 }
@@ -462,6 +464,7 @@ static void scale_fit_rect(uint16_t src_w, uint16_t src_h,
 static int cmd_scale(const struct shell *sh, size_t argc, char **argv)
 {
 	bool yuyv = false;
+	uint8_t layer = 0U;
 	size_t arg = 1U;
 	unsigned long src_w = SCALE_DEFAULT_WIDTH;
 	unsigned long src_h = SCALE_DEFAULT_HEIGHT;
@@ -473,6 +476,19 @@ static int cmd_scale(const struct shell *sh, size_t argc, char **argv)
 	if (argc > 1U && strcmp(argv[1], "yuyv") == 0) {
 		yuyv = true;
 		arg = 2U;
+	}
+
+	/* Optional trailing "layer N" selects the DEBE layer fed by DEFE. */
+	if (argc >= arg + 2U && strcmp(argv[argc - 2U], "layer") == 0) {
+		char *end = NULL;
+		unsigned long value = strtoul(argv[argc - 1U], &end, 0);
+
+		if (end == argv[argc - 1U] || *end != '\0' || value > 3UL) {
+			shell_error(sh, "invalid layer: %s", argv[argc - 1U]);
+			return -EINVAL;
+		}
+		layer = (uint8_t)value;
+		argc -= 2U;
 	}
 
 	if (argc == arg + 2U) {
@@ -489,7 +505,8 @@ static int cmd_scale(const struct shell *sh, size_t argc, char **argv)
 			return -EINVAL;
 		}
 	} else if (argc != arg) {
-		shell_error(sh, "usage: display_test scale [yuyv] [width height]");
+		shell_error(sh,
+			    "usage: display_test scale [yuyv] [width height] [layer N]");
 		return -EINVAL;
 	}
 
@@ -512,7 +529,8 @@ static int cmd_scale(const struct shell *sh, size_t argc, char **argv)
 		shell_error(sh, "display is not ready");
 		return -ENODEV;
 	}
-	if (!yuyv && src_w == (unsigned long)PANEL_WIDTH &&
+	if (layer == 0U && !yuyv &&
+	    src_w == (unsigned long)PANEL_WIDTH &&
 	    src_h == (unsigned long)PANEL_HEIGHT) {
 #if BYTES_PER_PIXEL != 2
 		shell_print(sh, "note: source equals panel; RGB565 source goes through DEFE");
@@ -534,11 +552,11 @@ static int cmd_scale(const struct shell *sh, size_t argc, char **argv)
 	scale_fit_rect((uint16_t)src_w, (uint16_t)src_h,
 		       &dst_x, &dst_y, &dst_w, &dst_h);
 
-	shell_print(sh, "DEFE scale %s %lux%lu -> %ux%u+%u+%u",
-		    yuyv ? "YUYV" : "RGB565", src_w, src_h,
+	shell_print(sh, "DEFE scale layer=%u %s %lux%lu -> %ux%u+%u+%u",
+		    layer, yuyv ? "YUYV" : "RGB565", src_w, src_h,
 		    dst_w, dst_h, dst_x, dst_y);
 
-	ret = suniv_display_present_rect(display, src,
+	ret = suniv_display_present_scaled(display, layer, src,
 					 yuyv ? SUNIV_DISPLAY_FMT_YUYV :
 						SUNIV_DISPLAY_FMT_RGB565,
 					 (uint16_t)src_w, (uint16_t)src_h,
@@ -563,8 +581,25 @@ static int cmd_scale(const struct shell *sh, size_t argc, char **argv)
 			    stats.fe_frames, stats.fe_conversions, stats.fe_errors,
 			    stats.vsync_timeouts, stats.debe_load_timeouts);
 	}
-	shell_print(sh, "scaled frame committed; another display command returns to 1:1");
+	if (layer == 0U) {
+		shell_print(sh, "scaled frame committed; another display command returns to 1:1");
+	} else {
+		shell_print(sh, "scaled frame committed on layer %u; "
+			    "use display_test scale_stop to stop", layer);
+	}
 	return 0;
+}
+
+static int cmd_scale_stop(const struct shell *sh, size_t argc, char **argv)
+{
+	int ret;
+
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+
+	ret = suniv_display_scaled_stop(display);
+	shell_print(sh, "DEFE stream stop ret=%d", ret);
+	return ret;
 }
 
 static int cmd_solid(const struct shell *sh, size_t argc, char **argv)
@@ -1252,8 +1287,10 @@ SHELL_STATIC_SUBCMD_SET_CREATE(display_test_cmds,
 	SHELL_CMD(gradient, NULL, "Draw gray and hue gradients", cmd_gradient),
 	SHELL_CMD_ARG(dither, NULL, "TCON dither: dither [on|off]",
 		      cmd_dither, 1, 1),
-	SHELL_CMD_ARG(scale, NULL, "DEFE scaling test: scale [yuyv] [width height]",
-		      cmd_scale, 1, 3),
+	SHELL_CMD_ARG(scale, NULL,
+		      "DEFE scaling test: scale [yuyv] [width height] [layer N]",
+		      cmd_scale, 1, 5),
+	SHELL_CMD(scale_stop, NULL, "Stop the DEFE stream", cmd_scale_stop),
 	SHELL_CMD(partial, NULL, "Write 64x64 partial updates", cmd_partial),
 	SHELL_CMD_ARG(solid, NULL, "Fill with RGB565: solid <hex>", cmd_solid, 2, 0),
 	SHELL_CMD_ARG(color, NULL, "Fill with RGB: color <r> <g> <b>", cmd_color, 4, 0),
@@ -1282,8 +1319,8 @@ int main(void)
 {
 	printk("Suniv RGB display test\n");
 	printk("Commands: display_test info|stats|bars|gradient|dither|scale|"
-	       "partial|solid|color|alpha|global_alpha|overlay|brightness|blank|"
-	       "stress|read|clear\n");
+	       "scale_stop|partial|solid|color|alpha|global_alpha|overlay|"
+	       "brightness|blank|stress|read|clear\n");
 
 	if (!device_is_ready(display)) {
 		printk("display is not ready\n");

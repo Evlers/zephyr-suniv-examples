@@ -1,16 +1,25 @@
 # display
 
 RGB 显示示例。使用 Zephyr 标准 Display API，验证 DEBE 扫描、TCON0 时序、
-面板初始化和 VSYNC 双缓冲换帧；`display_test scale` 额外验证 DE1.0 前端
-（DEFE）的缩放和 YUV CSC。
+面板初始化和 VSYNC 同步扫描；`display_test scale` 额外验证 DE1.0 前端
+（DEFE）的缩放和 YUV CSC。本示例使用驱动保留的内部 framebuffer
+（`CONFIG_DISPLAY_SUNIV_INTERNAL_FB=y`），默认再开启
+`CONFIG_DISPLAY_SUNIV_DOUBLE_BUFFER`：两块内部 fb、提交在 VSYNC 切换，
+`display_write()` 路径无撕裂；关闭后为单缓冲、延迟更低但有撕裂。
 
 ## 构建
 
 ```sh
-# 普通显示（Evlers Reel）
+# 普通显示（Evlers Reel，板级默认 RGB565 framebuffer）
 west build -p always -b evlers_reel/f1c100s \
     -d build/evlers-reel-display \
     zephyr-suniv-examples/drivers/display
+
+# Evlers Reel，ARGB8888 framebuffer（逐像素 alpha 测试）
+west build -p always -b evlers_reel/f1c100s \
+    -d build/evlers-reel-display-argb \
+    zephyr-suniv-examples/drivers/display -- \
+    -DEXTRA_DTC_OVERLAY_FILE=$PWD/zephyr-suniv-examples/drivers/display/boards/evlers_reel_argb8888.overlay
 
 # MangoPi R3，480x272 免初始化 RGB565 面板
 west build -p always -b mangopi_r3/f1c200s \
@@ -47,9 +56,10 @@ R3/Nano 的面板时序、`panel-format`/`framebuffer-format` 和
 
 ## 扩展功能
 
-- **32 位帧缓冲**：Evlers Reel 板级 `framebuffer-format = "argb8888"`，DEBE
-  LAYER0 使用 FBF `0xa`；面板总线仍是 RGB565，由 TCON 降位。480×800 每行
-  1920 字节，双缓冲共 3,072,000 字节。
+- **32 位帧缓冲**：Evlers Reel 板级默认 `framebuffer-format = "rgb565"`；
+  应用 `boards/evlers_reel_argb8888.overlay` 改为 `"argb8888"` 后 DEBE
+  LAYER0 使用 FBF `0xa`。面板总线仍是 RGB565，由 TCON 降位。480×800 每行
+  1920 字节，内部 framebuffer 共 1,536,000 字节。
 - **逐像素 alpha**：ARGB8888 的 A 字节由 DEBE Alpha Blender 使用；
   `display_test alpha` 写 5 条 A=00/40/80/c0/ff 的竖条。
 - **整层 alpha**：驱动扩展 `suniv_display_set_global_alpha(dev, enable, alpha)` /
@@ -72,7 +82,8 @@ display_test stats
 display_test bars
 display_test gradient
 display_test dither [on|off]
-display_test scale [yuyv] [width height]
+display_test scale [yuyv] [width height] [layer N]
+display_test scale_stop
 display_test partial
 display_test solid f800
 display_test color 255 128 0
@@ -108,6 +119,8 @@ display_test clear
 | `display_test scale 320 240` | 与默认 `scale` 相同，显式指定源尺寸。 |
 | `display_test scale <w> <h>` | 同一测试图按源尺寸生成；目标矩形保持宽高比并居中。 |
 | `display_test scale yuyv 320 240` | 几何和颜色同 RGB565，走 DEFE 硬件 YUV CSC；4:2:2 会让 1 像素白网格略浅/略细，彩条色边最多偏移 1 个源像素。 |
+| `display_test scale 320 240 layer 1` | 把 DEFE 输出送到 LAYER1 叠加层（pipe 1、priority 1、XRGB8888），LAYER0 继续扫描当前 framebuffer；用于验证 UI + 视频窗口的硬件合成。DEFE 同时只能接一个层。 |
+| `display_test scale_stop` | 停止 DEFE 流并恢复目标层：LAYER0 回到 1:1 扫描，叠加层清掉 VDOEN 并关闭。 |
 | `display_test scale <panel_w> <panel_h>` | 源尺寸等于当前面板：RGB565 framebuffer 下走 1:1 零拷贝；RGB888 framebuffer（例如 Nano）下 RGB565 源仍走 DEFE，因为源格式不是图层格式。 |
 | `display_test partial` | 从左上角开始写 64x64 红色方块，按阶梯向右下排列；超出面板高度时停止。 |
 | `display_test solid f800` | 全屏填充指定 RGB565 颜色（示例 `f800` 为红色）。 |
@@ -132,10 +145,11 @@ display_test clear
 
 - 帧缓冲尺寸由 `chosen { zephyr,display }` 节点的 `width`/`height` 生成，
   不写死面板分辨率。
-- Evlers Reel：480×800，ARGB8888 framebuffer + RGB565 面板；屏和背光是整机的一部分，display 节点在
-  板级 DTS；面板控制设备在 `POST_KERNEL` 自行初始化，display 节点不引用
-  panel；背光使用 PWM1/PE6，初始化时显示消隐，`display_test blank off`
-  恢复。
+- Evlers Reel：480×800，默认 RGB565 framebuffer（与面板总线一致）+ RGB565
+  面板，ARGB8888 通过 `boards/evlers_reel_argb8888.overlay` 切换；屏和背光是
+  整机的一部分，display 节点在板级 DTS；面板控制设备在 `POST_KERNEL`
+  自行初始化，display 节点不引用 panel；背光使用 PWM1/PE6，初始化时显示
+  消隐，`display_test blank off` 恢复。
 - MangoPi R3：`boards/mangopi_r3_f1c200s.overlay` 提供 480×272 RGB565
   面板时序和 `chosen zephyr,display`；板级 DTS 只保留 `lcd_rgb565_pins`/
   `lcd_rgb888_pins`。背光 EN 由硬件上拉到 VCC3V3 常亮，display 节点没有
@@ -145,8 +159,10 @@ display_test clear
   DDMA 4；板级 DTS 只保留 `lcd_rgb666_pins`/`lcd_rgb888_pins`（PD0..PD17
   数据、PD18..PD21 时序）。DEBE 使用 RGB888 图层，TCON 做 8→6 dither；
   面板时序和极性按实际屏调整。
-- `framebuffer-format` 由示例 overlay 选择：Nano 为 `rgb888`，R3/Reel
-  为 `rgb565`；`bars/solid/color/partial/stress/read` 按当前格式生成或读取。
+- `framebuffer-format` 由板级 DTS 或示例 overlay 选择：Nano 为 `rgb888`，
+  R3/Reel 默认 `rgb565`，Reel 的 ARGB8888 用
+  `boards/evlers_reel_argb8888.overlay`；`bars/solid/color/partial/stress/read`
+  按当前格式生成或读取。
 - `display_test scale` 的源始终是 RGB565/YUYV，和 `framebuffer-format`
   无关；源尺寸等于面板时是否走 1:1 取决于当前图层格式。
 - `rgb-order = "rgb" | "bgr"` 对应 DEBE LAYER0 ATTR1 bit2 的 B/R 交换，
@@ -161,7 +177,11 @@ display_test clear
   接出 PE0..PE5 时才是真实 24-bit 输出。24-bit 测试时不要在 PE0 上接
   UART 适配器 TX，否则会和 LCD_D0 输出冲突。
 - `display_test scale` 的源尺寸范围 16..2048，面积不能超过面板像素数；
-  目标矩形保持源宽高比并居中。源尺寸等于面板且为 RGB565 时走 1:1 零拷贝。
+  目标矩形保持源宽高比并居中。layer 0 下源尺寸等于面板且为 RGB565 时走
+  1:1 零拷贝。
+- `scale` 的 `layer N` 选择 DEFE 输出层：N=0（默认）替换 LAYER0 的 SDRAM
+  源；N=1..3 作为叠加层合成在 LAYER0 之上。DEFE 同时只能接一个层，用
+  `display_test scale_stop` 停止；layer 0 下执行其它显示命令会自动回到 1:1。
 - `display_test scale` 会打印实际源/目标矩形和 `fe_frames`/`conversions`/
   `errors`；RGB565 路径 `conversions` 增加，YUYV 路径不增加，可用来确认
   实际走的是哪条路径。
