@@ -56,4 +56,39 @@ config LV_Z_SUNIV_DIRECT_SCANOUT_EXTFB3
 	  two frames in flight.  Default off; when off the application builds
 	  the same two-buffer code as before.
 
+config LV_Z_SUNIV_DIRECT_TIMING
+	bool "Collect direct scanout timing statistics"
+	depends on LV_Z_SUNIV_DIRECT_SCANOUT_EXTFB
+	select DISPLAY_SUNIV_TIMING_STATS
+	help
+	  Accumulate data-cache clean, DEBE submit, VSYNC fence and LVGL
+	  sync-copy times in the driver.  The counters are printed on demand
+	  with the `dtiming` shell command; nothing is printed automatically.
+	  Disable for zero timing overhead in the display hot path.
+
+config LV_Z_SUNIV_SWAP_STATS
+	bool "Collect swap/VSYNC ratio and overwritten-frame statistics"
+	default n
+	depends on LV_Z_SUNIV_DIRECT_TIMING
+	select DISPLAY_SUNIV_SWAP_STATS
+	help
+	  Adds the swap/vsync ratio, the derived displayed frame rate and the
+	  number of submissions replaced before a VSYNC.  Kept as a sub-option
+	  so the baseline acceptance image (timing on, swap stats off) keeps
+	  its previous hash.
+
+config LV_Z_SUNIV_GT911_REFRESH_RATE
+	int "GT911 coordinate report period offset N (0 keeps the module value)"
+	default 0
+	range 0 30
+	depends on INPUT_GT911
+	help
+	  The GT911 reports coordinates every 5 + N milliseconds.  The panel
+	  module config usually ships with N = 15 (50 Hz); set N = 5 for the
+	  controller's 100 Hz rate.  The application reads the module config,
+	  patches only this byte and writes the block back with a new
+	  checksum before it starts.  Config versions below 0x40 use a
+	  different layout and are left untouched.  0 leaves the controller
+	  config alone.
+
 source "Kconfig.zephyr"
