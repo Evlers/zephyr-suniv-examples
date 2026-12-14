@@ -1,0 +1,14 @@
+/*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ARGB8888 framebuffer variant: the board devicetree defaults to RGB565 to
+ * match the panel bus.  Apply this overlay with
+ * -DEXTRA_DTC_OVERLAY_FILE=boards/evlers_reel_argb8888.overlay and disable
+ * the RGB565 direct-scanout path (LV_Z_SUNIV_DIRECT_SCANOUT_EXTFB=n).
+ */
+
+&display {
+	framebuffer-format = "argb8888";
+};
