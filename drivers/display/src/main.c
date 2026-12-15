@@ -59,6 +59,14 @@ static uint8_t overlay_xrgb8888[OVERLAY_WIDTH * OVERLAY_HEIGHT * 4U] __aligned(3
 static uint16_t scale_src[2][PANEL_WIDTH * PANEL_HEIGHT] __aligned(32);
 static uint8_t scale_src_next;
 
+/* DEFE write-back test buffer with 32-byte guard bands on both sides and
+ * the 32-byte tail padding required by suniv_display_writeback_scaled(). */
+#define WB_GUARD_BYTES 32U
+#define WB_PAD_BYTES 32U
+#define WB_MAX_BYTES (PANEL_WIDTH * PANEL_HEIGHT * 4U)
+static uint8_t wb_guard[WB_GUARD_BYTES + WB_MAX_BYTES + WB_PAD_BYTES +
+			WB_GUARD_BYTES] __aligned(32);
+
 #define STRESS_STACK_SIZE 2048U
 static K_THREAD_STACK_DEFINE(stress_stack, STRESS_STACK_SIZE);
 static struct k_thread stress_thread;
@@ -930,6 +938,196 @@ static int cmd_scale(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
+static bool wb_near_grid(size_t v)
+{
+	size_t mod = v % 32U;
+
+	return mod < 4U || mod > 28U;
+}
+
+static bool wb_pick_sample(size_t src_w, size_t src_h, size_t bar,
+			   size_t *sx, size_t *sy)
+{
+	size_t bar_w = src_w / 8U;
+	static const int offs[] = { 0, 4, -4, 8, -8, 12, -12 };
+
+	*sy = src_h / 3U;
+	while (wb_near_grid(*sy) && *sy + 1U < src_h) {
+		(*sy)++;
+	}
+	for (size_t i = 0U; i < ARRAY_SIZE(offs); i++) {
+		int x = (int)(bar * bar_w + bar_w / 2U) + offs[i];
+
+		if (x < 0 || (size_t)x >= src_w) {
+			continue;
+		}
+		if ((size_t)x / bar_w != bar || wb_near_grid((size_t)x)) {
+			continue;
+		}
+		*sx = (size_t)x;
+		return true;
+	}
+	return false;
+}
+
+static int cmd_wb(const struct shell *sh, size_t argc, char **argv)
+{
+	unsigned long src_w = 160UL, src_h = 120UL;
+	unsigned long dst_w, dst_h;
+	struct suniv_display_frame frame = {0};
+	struct suniv_display_stats stats;
+	uint8_t *dst = wb_guard + WB_GUARD_BYTES;
+	size_t bytes;
+	bool guard_ok = true;
+	bool color_ok = true;
+	size_t tail_overrun = 0U;
+	size_t tail_first = 0U;
+	size_t wb_len;
+	uint32_t t0, elapsed_us;
+	int ret;
+
+	if (argc == 3U || argc == 5U) {
+		char *end = NULL;
+
+		src_w = strtoul(argv[1], &end, 0);
+		if (end == argv[1] || *end != '\0') {
+			shell_error(sh, "invalid width: %s", argv[1]);
+			return -EINVAL;
+		}
+		src_h = strtoul(argv[2], &end, 0);
+		if (end == argv[2] || *end != '\0') {
+			shell_error(sh, "invalid height: %s", argv[2]);
+			return -EINVAL;
+		}
+	} else if (argc != 1U) {
+		shell_error(sh, "usage: display_test wb [src_w src_h [dst_w dst_h]]");
+		return -EINVAL;
+	}
+	dst_w = src_w;
+	dst_h = src_h;
+	if (argc == 5U) {
+		char *end = NULL;
+
+		dst_w = strtoul(argv[3], &end, 0);
+		if (end == argv[3] || *end != '\0') {
+			shell_error(sh, "invalid dst width: %s", argv[3]);
+			return -EINVAL;
+		}
+		dst_h = strtoul(argv[4], &end, 0);
+		if (end == argv[4] || *end != '\0') {
+			shell_error(sh, "invalid dst height: %s", argv[4]);
+			return -EINVAL;
+		}
+	}
+	if (src_w < 16UL || src_w > 2048UL || src_h < 16UL || src_h > 2048UL ||
+	    dst_w == 0UL || dst_h == 0UL || dst_w > 1280UL || dst_h > 1280UL) {
+		shell_error(sh, "invalid dimensions");
+		return -EINVAL;
+	}
+	bytes = (size_t)dst_w * dst_h * 4U;
+	wb_len = ROUND_UP(bytes, 32U) + WB_PAD_BYTES;
+	if (wb_len > WB_MAX_BYTES + WB_PAD_BYTES ||
+	    (size_t)src_w * src_h * 2U > sizeof(scale_src[0])) {
+		shell_error(sh, "frame too large for test buffers (%zu bytes)",
+			    bytes);
+		return -EINVAL;
+	}
+	if (!device_is_ready(display)) {
+		shell_error(sh, "display is not ready");
+		return -ENODEV;
+	}
+
+	scale_fill_rgb565((uint16_t *)scale_src[0], (uint16_t)src_w,
+			  (uint16_t)src_h);
+	frame.fmt = SUNIV_DISPLAY_FMT_RGB565;
+	frame.data[0] = scale_src[0];
+	frame.stride[0] = (uint32_t)src_w * 2U;
+	frame.width = (uint16_t)src_w;
+	frame.height = (uint16_t)src_h;
+
+	memset(wb_guard, 0xa5, sizeof(wb_guard));
+	shell_print(sh, "DEFE write-back RGB565 %lux%lu -> %lux%lu (%zu bytes)",
+		    src_w, src_h, dst_w, dst_h, bytes);
+	t0 = k_cycle_get_32();
+	ret = suniv_display_writeback_scaled(display, &frame,
+					     (uint16_t)dst_w, (uint16_t)dst_h,
+					     dst, wb_len);
+	elapsed_us = k_cyc_to_us_floor32(k_cycle_get_32() - t0);
+	if (ret != 0) {
+		shell_error(sh, "write-back failed: %d", ret);
+		return ret;
+	}
+	for (size_t i = 0U; i < WB_GUARD_BYTES; i++) {
+		if (wb_guard[i] != 0xa5U) {
+			guard_ok = false;
+		}
+		if (wb_guard[WB_GUARD_BYTES + wb_len + i] != 0xa5U) {
+			guard_ok = false;
+		}
+	}
+	for (size_t i = 0U; i < WB_PAD_BYTES && bytes + i < wb_len; i++) {
+		if (wb_guard[WB_GUARD_BYTES + bytes + i] != 0xa5U) {
+			if (tail_overrun == 0U) {
+				tail_first = i + 1U;
+			}
+			tail_overrun = i + 1U;
+		}
+	}
+	shell_print(sh, "guard=%s time=%u us pad_written=%zu first=%zu",
+		    guard_ok ? "ok" : "CORRUPT", elapsed_us,
+		    tail_overrun, tail_first);
+	for (size_t bar = 0U; bar < 8U; bar++) {
+		size_t sx, sy;
+		uint8_t er, eg, eb;
+		uint32_t exp, word;
+		int dr, dg, db, da;
+
+		if (!wb_pick_sample(src_w, src_h, bar, &sx, &sy)) {
+			continue;
+		}
+		size_t dx = (sx * dst_w) / src_w;
+		size_t dy = (sy * dst_h) / src_h;
+		size_t off = dy * (size_t)dst_w + dx;
+
+		scale_pattern_rgb(sx, sy, src_w, src_h, &er, &eg, &eb);
+		exp = 0xff000000U | ((uint32_t)er << 16) |
+		      ((uint32_t)eg << 8) | eb;
+		word = *(const uint32_t *)&dst[off * 4U];
+		dr = (int)((word >> 16) & 0xffU) - (int)er;
+		dg = (int)((word >> 8) & 0xffU) - (int)eg;
+		db = (int)(word & 0xffU) - (int)eb;
+		da = (int)((word >> 24) & 0xffU) - 0xff;
+		if (dr < -24 || dr > 24 || dg < -24 || dg > 24 ||
+		    db < -24 || db > 24 || da < -8 || da > 8) {
+			color_ok = false;
+		}
+		shell_print(sh, "  bar%u src(%zu,%zu)->dst(%zu,%zu) "
+			    "got=0x%08x exp=0x%08x",
+			    (unsigned int)bar, sx, sy, dx, dy, word, exp);
+	}
+	if (dst_w == src_w && dst_h == src_h && src_h > 32UL &&
+	    src_w > 25UL) {
+		size_t off = 32U * (size_t)dst_w + 25U;
+		uint32_t grid = *(const uint32_t *)&dst[off * 4U];
+
+		if (grid != 0xffffffffU) {
+			color_ok = false;
+		}
+		shell_print(sh, "  grid(25,32)=0x%08x exp=0xffffffff", grid);
+	}
+	shell_print(sh, "guard=%s colors=%s",
+		    guard_ok ? "ok" : "CORRUPT",
+		    color_ok ? "ok" : "MISMATCH");
+	if (suniv_display_get_stats(display, &stats) == 0) {
+		shell_print(sh, "fe_frames=%u conversions=%u writebacks=%u "
+			    "wb_errors=%u fe_errors=%u",
+			    stats.fe_frames, stats.fe_conversions,
+			    stats.fe_writebacks, stats.fe_writeback_errors,
+			    stats.fe_errors);
+	}
+	return 0;
+}
+
 static int cmd_scale_stop(const struct shell *sh, size_t argc, char **argv)
 {
 	int ret;
@@ -1632,6 +1830,9 @@ SHELL_STATIC_SUBCMD_SET_CREATE(display_test_cmds,
 		      "[width height] [layer N]",
 		      cmd_scale, 1, 5),
 	SHELL_CMD(scale_stop, NULL, "Stop the DEFE stream", cmd_scale_stop),
+	SHELL_CMD_ARG(wb, NULL,
+		      "DEFE write-back test: wb [src_w src_h [dst_w dst_h]]",
+		      cmd_wb, 1, 4),
 	SHELL_CMD(partial, NULL, "Write 64x64 partial updates", cmd_partial),
 	SHELL_CMD_ARG(solid, NULL, "Fill with RGB565: solid <hex>", cmd_solid, 2, 0),
 	SHELL_CMD_ARG(color, NULL, "Fill with RGB: color <r> <g> <b>", cmd_color, 4, 0),
@@ -1660,7 +1861,7 @@ int main(void)
 {
 	printk("Suniv RGB display test\n");
 	printk("Commands: display_test info|stats|bars|gradient|dither|scale|"
-	       "scale_stop|partial|solid|color|alpha|global_alpha|overlay|"
+	       "scale_stop|wb|partial|solid|color|alpha|global_alpha|overlay|"
 	       "brightness|blank|stress|read|clear\n");
 
 	if (!device_is_ready(display)) {

@@ -84,6 +84,9 @@ display_test gradient
 display_test dither [on|off]
 display_test scale [rgb565|yuyv|nv12|i420|tiled|nv16t] [width height] [layer N]
 display_test scale_stop
+display_test wb
+display_test wb 160 120 480 360
+display_test wb 201 101
 display_test partial
 display_test solid f800
 display_test color 255 128 0
@@ -126,6 +129,7 @@ display_test clear
 | `display_test scale nv16t 160 120` | MB32 tiled NV16（4:2:2，32x32 亮度 tile、32x32 亮度坐标色度 tile）源，走 DEFE 的 MB32 UV combined + YUV422 输入；对应 VE 解码 4:2:2/4:4:4 JPEG 的 NV16 输出布局。 |
 | `display_test scale 320 240 layer 1` | 把 DEFE 输出送到 LAYER1 叠加层（pipe 1、priority 1、XRGB8888），LAYER0 继续扫描当前 framebuffer；用于验证 UI + 视频窗口的硬件合成。DEFE 同时只能接一个层。 |
 | `display_test scale_stop` | 停止 DEFE 流并恢复目标层：LAYER0 回到 1:1 扫描，叠加层清掉 VDOEN 并关闭。 |
+| `display_test wb [src_w src_h [dst_w dst_h]]` | 不改变屏幕；用 RGB565 彩条/网格源生成 160x120（可自定义源和目标尺寸），经 DEFE 独立写回转为 ARGB8888 到内存。检查颜色、行距、边界哨兵和尾部 padding，并打印耗时与 `writebacks/wb_errors`。有 DEFE 直显流在运行时返回 `-EBUSY`（-16）且不影响在播画面。 |
 | `display_test scale <panel_w> <panel_h>` | 源尺寸等于当前面板：RGB565 framebuffer 下走 1:1 零拷贝；RGB888 framebuffer（例如 Nano）下 RGB565 源仍走 DEFE，因为源格式不是图层格式。 |
 | `display_test partial` | 从左上角开始写 64x64 红色方块，按阶梯向右下排列；超出面板高度时停止。 |
 | `display_test solid f800` | 全屏填充指定 RGB565 颜色（示例 `f800` 为红色）。 |
@@ -205,3 +209,14 @@ display_test clear
 - RGB565 路径需要 `CONFIG_HEAP_MEM_POOL_SIZE`（本示例 2 MiB）把源帧展开成
   XRGB8888；显示处于消隐时先执行 `display_test blank off`。
 - 其它写帧命令会自动停止 DEFE 并回到 1:1 DEBE 扫描。
+- `display_test wb` 对应驱动扩展 `suniv_display_writeback_scaled(dev, &frame,
+  dst_w, dst_h, dst, dst_len)`：DEFE 写回输出是紧密排列的 32 位 ARGB8888
+  （字值 0xAARRGGBB，小端内存字节 B,G,R,A，A=0xff；行距 = `dst_w * 4`），
+  目标缓冲区需 32 字节对齐，大小至少
+  `ROUND_UP(dst_w * dst_h * 4, 32) + 32`（DEFE 可能写入最后一个像素后的
+  突发 padding，最多 16 字节实测；该 32 字节 padding 内容未定义）。驱动负责
+  源平面和目标缓冲区的 cache clean/invalidate，完成后 CPU 可直接读取。
+  写回与直显共用 DEFE，若 `suniv_display_present_scaled()` 的播放在途则返回
+  `-EBUSY` 并保留在播画面；写回不修改 DEBE/TCON，屏幕保持当前画面。超时
+  （`CONFIG_DISPLAY_SUNIV_FE_WB_TIMEOUT_MS`，默认 100 ms）返回 `-ETIMEDOUT`
+  并复位停止前端，之后可继续调用。
