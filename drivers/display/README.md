@@ -82,7 +82,7 @@ display_test stats
 display_test bars
 display_test gradient
 display_test dither [on|off]
-display_test scale [yuyv] [width height] [layer N]
+display_test scale [rgb565|yuyv|nv12|i420|tiled|nv16t] [width height] [layer N]
 display_test scale_stop
 display_test partial
 display_test solid f800
@@ -119,6 +119,11 @@ display_test clear
 | `display_test scale 320 240` | 与默认 `scale` 相同，显式指定源尺寸。 |
 | `display_test scale <w> <h>` | 同一测试图按源尺寸生成；目标矩形保持宽高比并居中。 |
 | `display_test scale yuyv 320 240` | 几何和颜色同 RGB565，走 DEFE 硬件 YUV CSC；4:2:2 会让 1 像素白网格略浅/略细，彩条色边最多偏移 1 个源像素。 |
+| `display_test scale nv12 320 240` | 半平面 YUV420（Y 平面 + interleaved UV）源，走 DEFE 的 UV combined 输入 + 硬件 CSC/缩放；色度 2x2 平均，网格和彩条边缘比 YUYV 略软。 |
+| `display_test scale i420 320 240` | 三平面 YUV420（Y/U/V 独立平面）源，走 DEFE 的 planar 输入 + 硬件 CSC/缩放。 |
+| `display_test scale tiled 480 800` | MB32 tiled NV12 源（32x32 亮度 tile、32x64 色度 tile，和 VE 解码输出布局一致），走 DEFE 的 MB32 UV combined 输入；用于验证 VE 解码输出可直接送显示。 |
+| `display_test scale tiled 200 100` | 非 32 对齐尺寸的 MB32 tiled 源：tile padding 填充黑/中性色，DEFE 通过 TB_OFF 的 X1 偏移裁到可见 200x100 区域。 |
+| `display_test scale nv16t 160 120` | MB32 tiled NV16（4:2:2，32x32 亮度 tile、32x32 亮度坐标色度 tile）源，走 DEFE 的 MB32 UV combined + YUV422 输入；对应 VE 解码 4:2:2/4:4:4 JPEG 的 NV16 输出布局。 |
 | `display_test scale 320 240 layer 1` | 把 DEFE 输出送到 LAYER1 叠加层（pipe 1、priority 1、XRGB8888），LAYER0 继续扫描当前 framebuffer；用于验证 UI + 视频窗口的硬件合成。DEFE 同时只能接一个层。 |
 | `display_test scale_stop` | 停止 DEFE 流并恢复目标层：LAYER0 回到 1:1 扫描，叠加层清掉 VDOEN 并关闭。 |
 | `display_test scale <panel_w> <panel_h>` | 源尺寸等于当前面板：RGB565 framebuffer 下走 1:1 零拷贝；RGB888 framebuffer（例如 Nano）下 RGB565 源仍走 DEFE，因为源格式不是图层格式。 |
@@ -163,8 +168,9 @@ display_test clear
   R3/Reel 默认 `rgb565`，Reel 的 ARGB8888 用
   `boards/evlers_reel_argb8888.overlay`；`bars/solid/color/partial/stress/read`
   按当前格式生成或读取。
-- `display_test scale` 的源始终是 RGB565/YUYV，和 `framebuffer-format`
-  无关；源尺寸等于面板时是否走 1:1 取决于当前图层格式。
+- `display_test scale` 的源格式由可选格式参数选择（默认 RGB565，也支持
+  `yuyv`/`nv12`/`i420`/`tiled`/`nv16t`），和 `framebuffer-format` 无关；源尺寸等于
+  面板时是否走 1:1 取决于当前图层格式和源格式（只有 RGB565 有 1:1 路径）。
 - `rgb-order = "rgb" | "bgr"` 对应 DEBE LAYER0 ATTR1 bit2 的 B/R 交换，
   同时作用于 1:1 图层和 DEFE 的 XRGB8888 图层，默认 `rgb`。Zephyr
   `PIXEL_FORMAT_RGB_888` 在 little-endian 上是 B,G,R 内存顺序，默认
@@ -183,8 +189,19 @@ display_test clear
   源；N=1..3 作为叠加层合成在 LAYER0 之上。DEFE 同时只能接一个层，用
   `display_test scale_stop` 停止；layer 0 下执行其它显示命令会自动回到 1:1。
 - `display_test scale` 会打印实际源/目标矩形和 `fe_frames`/`conversions`/
-  `errors`；RGB565 路径 `conversions` 增加，YUYV 路径不增加，可用来确认
-  实际走的是哪条路径。
+  `errors`；只有 RGB565 路径走 CPU 展开，`conversions` 增加，YUV 路径
+  （YUYV/NV12/I420/tiled/nv16t）不增加，可用来确认实际走的是哪条路径。
+- NV12/I420 源要求宽高为偶数；RGB565 源尺寸等于面板且走 layer 0 时是
+  1:1 零拷贝，其余源格式都经 DEFE 缩放/转换（SCAL 系数表按亮度缩放比例
+  选择，色度通道复用同一组 4-tap 系数）。
+- MB32 tiled NV12 布局：亮度按 32x32 像素 tile 排列，色度按 32x64 亮度
+  像素（16x32 色度采样，每行 32 字节 U/V 交替）tile 排列，tile 内线性、
+  tile 间先左到右再上到下；`stride` 是 tile 行 pitch `ALIGN(width, 32)`，
+  亮度平面占 `stride * ALIGN(height, 32)` 字节，色度平面占
+  `stride * ALIGN(ALIGN(height, 32), 64) / 2` 字节。
+- MB32 tiled NV16 布局：亮度相同；色度按 32x32 亮度像素 tile 排列（16x32
+  色度采样，即 32 字节/行 × 32 行），tile 数按 `ALIGN(height, 32)` 计算，
+  色度平面占 `stride * ALIGN(height, 32)` 字节。
 - RGB565 路径需要 `CONFIG_HEAP_MEM_POOL_SIZE`（本示例 2 MiB）把源帧展开成
   XRGB8888；显示处于消隐时先执行 `display_test blank off`。
 - 其它写帧命令会自动停止 DEFE 并回到 1:1 DEBE 扫描。

@@ -431,6 +431,235 @@ static void scale_fill_yuyv(uint8_t *dst, uint16_t w, uint16_t h)
 	}
 }
 
+/* Average the visible pixels of a 2x2 block for 4:2:0 chroma. */
+static void scale_avg_rgb(size_t x, size_t y, size_t w, size_t h,
+			  uint8_t *r, uint8_t *g, uint8_t *b)
+{
+	unsigned int sr = 0U, sg = 0U, sb = 0U, n = 0U;
+
+	for (size_t dy = 0U; dy < 2U; dy++) {
+		for (size_t dx = 0U; dx < 2U; dx++) {
+			uint8_t pr, pg, pb;
+
+			if (x + dx >= w || y + dy >= h) {
+				continue;
+			}
+			scale_pattern_rgb(x + dx, y + dy, w, h, &pr, &pg, &pb);
+			sr += pr;
+			sg += pg;
+			sb += pb;
+			n++;
+		}
+	}
+	if (n == 0U) {
+		*r = 0U;
+		*g = 0U;
+		*b = 0U;
+		return;
+	}
+	*r = (uint8_t)(sr / n);
+	*g = (uint8_t)(sg / n);
+	*b = (uint8_t)(sb / n);
+}
+
+static void scale_fill_nv12(uint8_t *dst, uint16_t w, uint16_t h)
+{
+	uint8_t *y_plane = dst;
+	uint8_t *uv_plane = dst + (size_t)w * h;
+
+	for (size_t y = 0U; y < h; y++) {
+		for (size_t x = 0U; x < w; x++) {
+			uint8_t r, g, b;
+
+			scale_pattern_rgb(x, y, w, h, &r, &g, &b);
+			y_plane[y * w + x] = scale_y(r, g, b);
+		}
+	}
+	for (size_t y = 0U; y < h; y += 2U) {
+		for (size_t x = 0U; x < w; x += 2U) {
+			uint8_t r, g, b;
+			size_t off = (y / 2U) * w + x;
+
+			scale_avg_rgb(x, y, w, h, &r, &g, &b);
+			uv_plane[off] = scale_u(r, g, b);
+			uv_plane[off + 1U] = scale_v(r, g, b);
+		}
+	}
+}
+
+static void scale_fill_i420(uint8_t *dst, uint16_t w, uint16_t h)
+{
+	size_t cw = w / 2U;
+	uint8_t *y_plane = dst;
+	uint8_t *u_plane = dst + (size_t)w * h;
+	uint8_t *v_plane = u_plane + cw * (h / 2U);
+
+	for (size_t y = 0U; y < h; y++) {
+		for (size_t x = 0U; x < w; x++) {
+			uint8_t r, g, b;
+
+			scale_pattern_rgb(x, y, w, h, &r, &g, &b);
+			y_plane[y * w + x] = scale_y(r, g, b);
+		}
+	}
+	for (size_t y = 0U; y < h; y += 2U) {
+		for (size_t x = 0U; x < w; x += 2U) {
+			uint8_t r, g, b;
+			size_t off = (y / 2U) * cw + x / 2U;
+
+			scale_avg_rgb(x, y, w, h, &r, &g, &b);
+			u_plane[off] = scale_u(r, g, b);
+			v_plane[off] = scale_v(r, g, b);
+		}
+	}
+}
+
+/*
+ * MB32 tile layout: luma in 32x32-pixel tiles, chroma in 32x64-pixel tiles
+ * (luma coordinates), tiles left to right and then top to bottom, pixels
+ * linear inside each tile.  The chroma tile holds 16 interleaved U,V pairs
+ * per row (32 bytes) for 32 rows, covering 32 luma columns and 64 luma rows.
+ */
+static void scale_fill_nv12_tiled(uint8_t *dst, uint16_t w, uint16_t h,
+				  uint32_t pitch)
+{
+	uint32_t h32 = ROUND_UP((uint32_t)h, 32U);
+	uint32_t tiles_per_row = pitch / 32U;
+	uint32_t luma_tile_rows = h32 / 32U;
+	uint32_t chroma_tile_rows = ROUND_UP(h32, 64U) / 64U;
+	uint8_t *y_plane = dst;
+	uint8_t *uv_plane = dst + (size_t)pitch * h32;
+
+	for (uint32_t ty = 0U; ty < luma_tile_rows; ty++) {
+		for (uint32_t tx = 0U; tx < tiles_per_row; tx++) {
+			uint8_t *tile = y_plane +
+				((size_t)ty * tiles_per_row + tx) * 1024U;
+
+			for (uint32_t ly = 0U; ly < 32U; ly++) {
+				for (uint32_t lx = 0U; lx < 32U; lx++) {
+					uint32_t x = tx * 32U + lx;
+					uint32_t y = ty * 32U + ly;
+					uint8_t v = 16U;
+
+					if (x < w && y < h) {
+						uint8_t r, g, b;
+
+						scale_pattern_rgb(x, y, w, h,
+								  &r, &g, &b);
+						v = scale_y(r, g, b);
+					}
+					tile[ly * 32U + lx] = v;
+				}
+			}
+		}
+	}
+
+	for (uint32_t ty = 0U; ty < chroma_tile_rows; ty++) {
+		for (uint32_t tx = 0U; tx < tiles_per_row; tx++) {
+			uint8_t *tile = uv_plane +
+				((size_t)ty * tiles_per_row + tx) * 1024U;
+
+			for (uint32_t cy = 0U; cy < 32U; cy++) {
+				for (uint32_t cx = 0U; cx < 16U; cx++) {
+					uint32_t x = tx * 32U + cx * 2U;
+					uint32_t y = ty * 64U + cy * 2U;
+					uint8_t r, g, b;
+
+					scale_avg_rgb(x, y, w, h, &r, &g, &b);
+					tile[cy * 32U + cx * 2U] =
+						scale_u(r, g, b);
+					tile[cy * 32U + cx * 2U + 1U] =
+						scale_v(r, g, b);
+				}
+			}
+		}
+	}
+}
+
+/* Average the visible pixels of a 2x1 block for 4:2:2 chroma. */
+static void scale_avg_rgb_h(size_t x, size_t y, size_t w, size_t h,
+			    uint8_t *r, uint8_t *g, uint8_t *b)
+{
+	unsigned int sr = 0U, sg = 0U, sb = 0U, n = 0U;
+
+	for (size_t dx = 0U; dx < 2U; dx++) {
+		uint8_t pr, pg, pb;
+
+		if (x + dx >= w || y >= h) {
+			continue;
+		}
+		scale_pattern_rgb(x + dx, y, w, h, &pr, &pg, &pb);
+		sr += pr;
+		sg += pg;
+		sb += pb;
+		n++;
+	}
+	if (n == 0U) {
+		*r = 0U;
+		*g = 0U;
+		*b = 0U;
+		return;
+	}
+	*r = (uint8_t)(sr / n);
+	*g = (uint8_t)(sg / n);
+	*b = (uint8_t)(sb / n);
+}
+
+static void scale_fill_nv16_tiled(uint8_t *dst, uint16_t w, uint16_t h,
+				  uint32_t pitch)
+{
+	uint32_t h32 = ROUND_UP((uint32_t)h, 32U);
+	uint32_t tiles_per_row = pitch / 32U;
+	uint32_t tile_rows = h32 / 32U;
+	uint8_t *y_plane = dst;
+	uint8_t *uv_plane = dst + (size_t)pitch * h32;
+
+	for (uint32_t ty = 0U; ty < tile_rows; ty++) {
+		for (uint32_t tx = 0U; tx < tiles_per_row; tx++) {
+			uint8_t *tile = y_plane +
+				((size_t)ty * tiles_per_row + tx) * 1024U;
+
+			for (uint32_t ly = 0U; ly < 32U; ly++) {
+				for (uint32_t lx = 0U; lx < 32U; lx++) {
+					uint32_t x = tx * 32U + lx;
+					uint32_t y = ty * 32U + ly;
+					uint8_t v = 16U;
+
+					if (x < w && y < h) {
+						uint8_t r, g, b;
+
+						scale_pattern_rgb(x, y, w, h,
+								  &r, &g, &b);
+						v = scale_y(r, g, b);
+					}
+					tile[ly * 32U + lx] = v;
+				}
+			}
+		}
+	}
+
+	for (uint32_t ty = 0U; ty < tile_rows; ty++) {
+		for (uint32_t tx = 0U; tx < tiles_per_row; tx++) {
+			uint8_t *tile = uv_plane +
+				((size_t)ty * tiles_per_row + tx) * 1024U;
+
+			for (uint32_t cy = 0U; cy < 32U; cy++) {
+				for (uint32_t cx = 0U; cx < 16U; cx++) {
+					uint32_t x = tx * 32U + cx * 2U;
+					uint32_t y = ty * 32U + cy;
+					uint8_t r, g, b;
+
+					scale_avg_rgb_h(x, y, w, h, &r, &g, &b);
+					tile[cy * 32U + cx * 2U] =
+						scale_u(r, g, b);
+					tile[cy * 32U + cx * 2U + 1U] =
+						scale_v(r, g, b);
+				}
+			}
+		}
+	}
+}
+
 static void scale_fit_rect(uint16_t src_w, uint16_t src_h,
 			   uint16_t *dst_x, uint16_t *dst_y,
 			   uint16_t *dst_w, uint16_t *dst_h)
@@ -461,21 +690,59 @@ static void scale_fit_rect(uint16_t src_w, uint16_t src_h,
 	*dst_y = (uint16_t)((panel_h - h) / 2U);
 }
 
+static const char *scale_fmt_name(uint32_t fmt)
+{
+	switch (fmt) {
+	case SUNIV_DISPLAY_FMT_YUYV:
+		return "YUYV";
+	case SUNIV_DISPLAY_FMT_NV12:
+		return "NV12";
+	case SUNIV_DISPLAY_FMT_YUV420:
+		return "I420";
+	case SUNIV_DISPLAY_FMT_NV12_TILED:
+		return "NV12-TILED";
+	case SUNIV_DISPLAY_FMT_NV16_TILED:
+		return "NV16-TILED";
+	default:
+		return "RGB565";
+	}
+}
+
 static int cmd_scale(const struct shell *sh, size_t argc, char **argv)
 {
-	bool yuyv = false;
+	uint32_t fmt = SUNIV_DISPLAY_FMT_RGB565;
 	uint8_t layer = 0U;
 	size_t arg = 1U;
 	unsigned long src_w = SCALE_DEFAULT_WIDTH;
 	unsigned long src_h = SCALE_DEFAULT_HEIGHT;
-	uint16_t *src;
-	uint16_t dst_x, dst_y, dst_w, dst_h;
+	uint32_t pitch = 0U;
+	struct suniv_display_frame frame = {0};
 	struct suniv_display_stats stats;
+	uint16_t dst_x, dst_y, dst_w, dst_h;
+	uint8_t *buf;
+	size_t need;
 	int ret;
 
-	if (argc > 1U && strcmp(argv[1], "yuyv") == 0) {
-		yuyv = true;
-		arg = 2U;
+	if (argc > 1U) {
+		if (strcmp(argv[1], "rgb565") == 0) {
+			fmt = SUNIV_DISPLAY_FMT_RGB565;
+			arg = 2U;
+		} else if (strcmp(argv[1], "yuyv") == 0) {
+			fmt = SUNIV_DISPLAY_FMT_YUYV;
+			arg = 2U;
+		} else if (strcmp(argv[1], "nv12") == 0) {
+			fmt = SUNIV_DISPLAY_FMT_NV12;
+			arg = 2U;
+		} else if (strcmp(argv[1], "i420") == 0) {
+			fmt = SUNIV_DISPLAY_FMT_YUV420;
+			arg = 2U;
+		} else if (strcmp(argv[1], "tiled") == 0) {
+			fmt = SUNIV_DISPLAY_FMT_NV12_TILED;
+			arg = 2U;
+		} else if (strcmp(argv[1], "nv16t") == 0) {
+			fmt = SUNIV_DISPLAY_FMT_NV16_TILED;
+			arg = 2U;
+		}
 	}
 
 	/* Optional trailing "layer N" selects the DEBE layer fed by DEFE. */
@@ -505,8 +772,9 @@ static int cmd_scale(const struct shell *sh, size_t argc, char **argv)
 			return -EINVAL;
 		}
 	} else if (argc != arg) {
-		shell_error(sh,
-			    "usage: display_test scale [yuyv] [width height] [layer N]");
+		shell_error(sh, "usage: display_test scale "
+			    "[rgb565|yuyv|nv12|i420|tiled|nv16t] "
+			    "[width height] [layer N]");
 		return -EINVAL;
 	}
 
@@ -515,21 +783,47 @@ static int cmd_scale(const struct shell *sh, size_t argc, char **argv)
 		shell_error(sh, "source must be 16..2048 pixels");
 		return -EINVAL;
 	}
-	if (yuyv && (src_w & 1UL) != 0UL) {
-		shell_error(sh, "YUYV source width must be even");
+	if ((fmt == SUNIV_DISPLAY_FMT_YUYV || fmt == SUNIV_DISPLAY_FMT_NV12 ||
+	     fmt == SUNIV_DISPLAY_FMT_YUV420) &&
+	    ((src_w & 1UL) != 0UL ||
+	     (fmt != SUNIV_DISPLAY_FMT_YUYV && (src_h & 1UL) != 0UL))) {
+		shell_error(sh, "format requires an even width and height");
 		return -EINVAL;
 	}
-	if (src_w * src_h > ARRAY_SIZE(scale_src[0])) {
-		shell_error(sh, "source %lux%lu exceeds the %ux%u test buffer",
-			    src_w, src_h, (uint32_t)PANEL_WIDTH,
-			    (uint32_t)PANEL_HEIGHT);
+
+	switch (fmt) {
+	case SUNIV_DISPLAY_FMT_NV12:
+	case SUNIV_DISPLAY_FMT_YUV420:
+		need = (size_t)src_w * src_h * 3U / 2U;
+		break;
+	case SUNIV_DISPLAY_FMT_NV12_TILED: {
+		uint32_t h32 = ROUND_UP((uint32_t)src_h, 32U);
+
+		pitch = ROUND_UP((uint32_t)src_w, 32U);
+		need = (size_t)pitch * (h32 + ROUND_UP(h32, 64U) / 2U);
+		break;
+	}
+	case SUNIV_DISPLAY_FMT_NV16_TILED: {
+		uint32_t h32 = ROUND_UP((uint32_t)src_h, 32U);
+
+		pitch = ROUND_UP((uint32_t)src_w, 32U);
+		need = (size_t)pitch * h32 * 2U;
+		break;
+	}
+	default:
+		need = (size_t)src_w * src_h * 2U;
+		break;
+	}
+	if (need > sizeof(scale_src[0])) {
+		shell_error(sh, "source %lux%lu needs %zu bytes; test buffer is %zu",
+			    src_w, src_h, need, sizeof(scale_src[0]));
 		return -EINVAL;
 	}
 	if (!device_is_ready(display)) {
 		shell_error(sh, "display is not ready");
 		return -ENODEV;
 	}
-	if (layer == 0U && !yuyv &&
+	if (fmt == SUNIV_DISPLAY_FMT_RGB565 && layer == 0U &&
 	    src_w == (unsigned long)PANEL_WIDTH &&
 	    src_h == (unsigned long)PANEL_HEIGHT) {
 #if BYTES_PER_PIXEL != 2
@@ -539,28 +833,74 @@ static int cmd_scale(const struct shell *sh, size_t argc, char **argv)
 #endif
 	}
 
-	src = scale_src[scale_src_next];
+	buf = (uint8_t *)scale_src[scale_src_next];
 	scale_src_next ^= 1U;
 
-	if (yuyv) {
-		scale_fill_yuyv((uint8_t *)src, (uint16_t)src_w,
-				(uint16_t)src_h);
-	} else {
-		scale_fill_rgb565(src, (uint16_t)src_w, (uint16_t)src_h);
+	switch (fmt) {
+	case SUNIV_DISPLAY_FMT_YUYV:
+		scale_fill_yuyv(buf, (uint16_t)src_w, (uint16_t)src_h);
+		frame.data[0] = buf;
+		frame.stride[0] = (uint32_t)src_w * 2U;
+		break;
+	case SUNIV_DISPLAY_FMT_NV12:
+		scale_fill_nv12(buf, (uint16_t)src_w, (uint16_t)src_h);
+		frame.data[0] = buf;
+		frame.data[1] = buf + (size_t)src_w * src_h;
+		frame.stride[0] = (uint32_t)src_w;
+		frame.stride[1] = (uint32_t)src_w;
+		break;
+	case SUNIV_DISPLAY_FMT_YUV420:
+		scale_fill_i420(buf, (uint16_t)src_w, (uint16_t)src_h);
+		frame.data[0] = buf;
+		frame.data[1] = buf + (size_t)src_w * src_h;
+		frame.data[2] = buf + (size_t)src_w * src_h +
+				(size_t)(src_w / 2U) * (src_h / 2U);
+		frame.stride[0] = (uint32_t)src_w;
+		frame.stride[1] = (uint32_t)src_w / 2U;
+		frame.stride[2] = (uint32_t)src_w / 2U;
+		break;
+	case SUNIV_DISPLAY_FMT_NV12_TILED: {
+		uint32_t h32 = ROUND_UP((uint32_t)src_h, 32U);
+
+		scale_fill_nv12_tiled(buf, (uint16_t)src_w, (uint16_t)src_h,
+				      pitch);
+		frame.data[0] = buf;
+		frame.data[1] = buf + (size_t)pitch * h32;
+		frame.stride[0] = pitch;
+		frame.stride[1] = pitch;
+		break;
 	}
+	case SUNIV_DISPLAY_FMT_NV16_TILED: {
+		uint32_t h32 = ROUND_UP((uint32_t)src_h, 32U);
+
+		scale_fill_nv16_tiled(buf, (uint16_t)src_w, (uint16_t)src_h,
+				      pitch);
+		frame.data[0] = buf;
+		frame.data[1] = buf + (size_t)pitch * h32;
+		frame.stride[0] = pitch;
+		frame.stride[1] = pitch;
+		break;
+	}
+	default:
+		scale_fill_rgb565((uint16_t *)buf, (uint16_t)src_w,
+				  (uint16_t)src_h);
+		frame.data[0] = buf;
+		frame.stride[0] = (uint32_t)src_w * 2U;
+		break;
+	}
+	frame.fmt = fmt;
+	frame.width = (uint16_t)src_w;
+	frame.height = (uint16_t)src_h;
 
 	scale_fit_rect((uint16_t)src_w, (uint16_t)src_h,
 		       &dst_x, &dst_y, &dst_w, &dst_h);
 
 	shell_print(sh, "DEFE scale layer=%u %s %lux%lu -> %ux%u+%u+%u",
-		    layer, yuyv ? "YUYV" : "RGB565", src_w, src_h,
+		    layer, scale_fmt_name(fmt), src_w, src_h,
 		    dst_w, dst_h, dst_x, dst_y);
 
-	ret = suniv_display_present_scaled(display, layer, src,
-					 yuyv ? SUNIV_DISPLAY_FMT_YUYV :
-						SUNIV_DISPLAY_FMT_RGB565,
-					 (uint16_t)src_w, (uint16_t)src_h,
-					 dst_x, dst_y, dst_w, dst_h);
+	ret = suniv_display_present_scaled(display, layer, &frame,
+					   dst_x, dst_y, dst_w, dst_h);
 	if (ret != 0) {
 		if (ret == -EAGAIN) {
 			shell_error(sh, "display is blanked; run display_test blank off");
@@ -1288,7 +1628,8 @@ SHELL_STATIC_SUBCMD_SET_CREATE(display_test_cmds,
 	SHELL_CMD_ARG(dither, NULL, "TCON dither: dither [on|off]",
 		      cmd_dither, 1, 1),
 	SHELL_CMD_ARG(scale, NULL,
-		      "DEFE scaling test: scale [yuyv] [width height] [layer N]",
+		      "DEFE scaling test: scale [rgb565|yuyv|nv12|i420|tiled|nv16t] "
+		      "[width height] [layer N]",
 		      cmd_scale, 1, 5),
 	SHELL_CMD(scale_stop, NULL, "Stop the DEFE stream", cmd_scale_stop),
 	SHELL_CMD(partial, NULL, "Write 64x64 partial updates", cmd_partial),
