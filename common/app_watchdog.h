@@ -12,7 +12,8 @@
  *
  * Call from a monitored context (LVGL UI tick, main loop). The keeper feeds
  * wdt0 only while pings arrive at least every few seconds; a hung application
- * stops pinging and the watchdog resets the SoC.
+ * stops pinging and the watchdog resets the SoC. Driver samples also
+ * require progress from the serial shell.
  */
 void app_watchdog_ping(void);
 

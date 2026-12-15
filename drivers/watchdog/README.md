@@ -1,7 +1,7 @@
 # watchdog
 
-suniv F1C100s/F1C200s 硬件看门狗示例。启动时不会自动使能看门狗，只有显式
-执行 `wdt_test start <ms>` 才会安装 timeout 并开始喂狗。
+suniv F1C100s/F1C200s 硬件看门狗示例。启动时自动启用 10 s 超时，
+main 每 200 ms 检查串口 Shell 是否正常处理事件，再决定是否喂狗。
 
 ## 构建
 
@@ -22,8 +22,8 @@ wdt_test disable
 
 ## 说明
 
-- `start` 安装 timeout、启用 WDT，并按 `timeout/3` 周期喂狗。
-- `stop` 停止喂狗但保持 WDT 使能，超时后 SoC 会复位。
-- `disable` 停止喂狗并关闭 WDT。
-- 超时档位 1000～16000 ms；0 或超过 16 s 返回 `-EINVAL`。
-- `CONFIG_WDT_DISABLE_AT_BOOT=y` 会在初始化时关闭残留看门狗。
+- `start <ms>` 替换当前超时，重新计数。请求范围为 1～16000 ms，
+  硬件向上取整到支持的档位，最小 1000 ms。无效请求保留原配置。
+- `stop` 停止喂狗并保持看门狗启用，等待硬件复位。
+- `disable` 显式关闭看门狗，直到再次执行 `start` 或重启。
+- `status` 显示当前状态、请求的超时和成功喂狗次数。

@@ -20,6 +20,7 @@
 #include <zephyr/sys/atomic.h>
 
 #include "app_watchdog.h"
+#include "shell_watchdog.h"
 
 LOG_MODULE_REGISTER(app_watchdog, LOG_LEVEL_INF);
 
@@ -33,11 +34,13 @@ BUILD_ASSERT(!IS_ENABLED(CONFIG_WDT_DISABLE_AT_BOOT),
 static const struct device *wdt;
 static struct k_work_delayable feed_work;
 static atomic_t last_ping_ms;
+static atomic_t ping_received;
 static bool boot_confirmed;
 
 void app_watchdog_ping(void)
 {
 	atomic_set(&last_ping_ms, (atomic_val_t)k_uptime_get_32());
+	atomic_set(&ping_received, 1);
 }
 
 void app_watchdog_run(void)
@@ -50,21 +53,22 @@ void app_watchdog_run(void)
 
 static void feed_work_handler(struct k_work *work)
 {
-	int32_t now = (int32_t)k_uptime_get_32();
-	int32_t last = (int32_t)atomic_get(&last_ping_ms);
+	uint32_t last = (uint32_t)atomic_get(&last_ping_ms);
+	uint32_t elapsed = k_uptime_get_32() - last;
+	bool shell_ok = shell_watchdog_ready();
 
 	ARG_UNUSED(work);
 
-	if ((now - last) <= (int32_t)PING_WINDOW_MS) {
-		(void)wdt_feed(wdt, 0);
-		/* The application reached a monitored context and the keeper
-		 * fed it: this boot is confirmed. Retry until the bootloader
-		 * mailbox is present (an older bootloader has no magic). */
-		if (!boot_confirmed &&
-		    suniv_boot_confirm_boot() == 0) {
+	/* An init-time timestamp must never confirm a hung application. */
+	if (atomic_get(&ping_received) && elapsed <= PING_WINDOW_MS && shell_ok) {
+		int ret = wdt_feed(wdt, 0);
+
+		if (ret != 0) {
+			LOG_ERR("wdt feed failed (%d)", ret);
+		} else if (!boot_confirmed && suniv_boot_confirm_boot() == 0) {
 			boot_confirmed = true;
 		}
-	} else {
+	} else if (elapsed > PING_WINDOW_MS) {
 		LOG_WRN_ONCE("no application ping; stop feeding the watchdog");
 	}
 
@@ -98,8 +102,7 @@ static int app_watchdog_start(void)
 		return ret;
 	}
 
-	/* Allow the application some time for its first ping after init. */
-	app_watchdog_ping();
+	/* Only the monitored application may report the first ping. */
 	k_work_init_delayable(&feed_work, feed_work_handler);
 	(void)k_work_reschedule(&feed_work, K_MSEC(FEED_PERIOD_MS));
 	return 0;

@@ -6,3 +6,7 @@ find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(suniv_watchdog)
 
 target_sources(app PRIVATE src/main.c)
+
+target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../common)
+target_sources_ifdef(CONFIG_DRIVER_SHELL_WATCHDOG app PRIVATE
+                     ${CMAKE_CURRENT_SOURCE_DIR}/../../common/shell_watchdog.c)

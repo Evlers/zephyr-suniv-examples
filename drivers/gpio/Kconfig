@@ -17,4 +17,4 @@ config GPIO_TEST_PIN
 	  Pin number within the selected bank. Lichee Nano uses PA2 because PE0
 	  is UART0 RX and PE2 is the USB OTG ID pin.
 
-source "Kconfig.zephyr"
+rsource "../Kconfig"

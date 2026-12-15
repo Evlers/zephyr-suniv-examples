@@ -44,18 +44,21 @@ zephyr-suniv-examples/
 
 ## Watchdog
 
-Every example enables `CONFIG_WATCHDOG` and links `common/app_watchdog.c`
-through `common/app_watchdog.cmake`. The keeper starts `wdt0` at 10 s from an
-`APPLICATION` init hook and feeds it from the system workqueue only while the
-application reports activity with `app_watchdog_ping()`:
+The shared keeper arms `wdt0` for 10 s. The system workqueue checks once a
+second for an application ping in the last 3 s. Idle examples ping from
+`app_watchdog_run()` and LVGL applications ping from their UI timer. The
+first successful feed after a real ping confirms the boot.
 
-- idle and shell-driven examples call `app_watchdog_run()` after init; the
-  main thread pings once per second;
-- LVGL applications ping from the LVGL timer.
+The examples under `drivers/` use priority 0 for the serial shell and 5 for
+main. With `CONFIG_DRIVER_SHELL_WATCHDOG=y` the shell must also process
+events. The probe works without keyboard input. Long commands must call
+`shell_watchdog_progress()` after each completed chunk and yield CPU time to
+main. The [watchdog example](drivers/watchdog/) controls the device directly
+and uses the same shell check.
 
-A hung application stops pinging and the SoC resets within 10 s. The only
-exception is `drivers/watchdog`, which drives the watchdog directly to test
-the driver and deliberately does not link the keeper.
+For recovery testing only, build with `-DCONFIG_DRIVER_SHELL_HANG_TEST=y`
+after `--`. The `shell_hang` command blocks only the UART shell. The board
+resets when the watchdog expires and loses any DDR-only image.
 
 ## Patches
 
