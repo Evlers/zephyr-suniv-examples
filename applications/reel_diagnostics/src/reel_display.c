@@ -3,9 +3,8 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * Display and backlight backend: standard Zephyr display API only.  The panel
- * controller and the board-level PWM backlight are separate devices; the
- * display node delegates brightness and blanking to the backlight.
+ * Reel display and backlight diagnostics. Query suniv scanout statistics
+ * for state and use the standard display API for all hardware changes.
  */
 
 #include <errno.h>
@@ -34,13 +33,20 @@
 static const struct device *const display_dev = DEVICE_DT_GET(DISPLAY_NODE);
 static uint8_t frame[FRAME_BYTES] __aligned(32);
 
+/* Keep CLI and UI brightness or blanking changes out of the quick test's
+ * read/write pair. The display driver serializes individual calls only.
+ */
+static K_MUTEX_DEFINE(backlight_lock);
+
 #else
 #define REEL_HAS_DISPLAY 0
 #endif
 
-#if IS_ENABLED(CONFIG_DISPLAY_SUNIV_BACKLIGHT) && DT_HAS_ALIAS(backlight)
+#if REEL_HAS_DISPLAY && IS_ENABLED(CONFIG_DISPLAY_SUNIV_BACKLIGHT) && \
+	DT_NODE_HAS_PROP(DISPLAY_NODE, backlight)
 #define REEL_HAS_BACKLIGHT 1
-static const struct device *const backlight_dev = DEVICE_DT_GET(DT_ALIAS(backlight));
+static const struct device *const backlight_dev =
+	DEVICE_DT_GET(DT_PHANDLE(DISPLAY_NODE, backlight));
 #else
 #define REEL_HAS_BACKLIGHT 0
 #endif
@@ -95,7 +101,7 @@ void reel_cap_backlight(struct reel_cap_info *cap)
 	cap->device = backlight_dev->name;
 #else
 	cap->avail = REEL_AVAIL_DISABLED;
-	cap->reason = "CONFIG_DISPLAY_SUNIV_BACKLIGHT or DT alias missing";
+	cap->reason = "display backlight not configured";
 #endif
 }
 
@@ -361,11 +367,16 @@ int reel_display_read(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
 int reel_display_set_brightness(uint8_t brightness)
 {
 #if REEL_HAS_DISPLAY
+	int ret;
+
 	if (!device_is_ready(display_dev)) {
 		return -ENODEV;
 	}
 
-	return display_set_brightness(display_dev, brightness);
+	k_mutex_lock(&backlight_lock, K_FOREVER);
+	ret = display_set_brightness(display_dev, brightness);
+	k_mutex_unlock(&backlight_lock);
+	return ret;
 #else
 	ARG_UNUSED(brightness);
 	return -ENOTSUP;
@@ -375,6 +386,8 @@ int reel_display_set_brightness(uint8_t brightness)
 int reel_display_blank(bool on)
 {
 #if REEL_HAS_DISPLAY
+	int ret;
+
 	if (atomic_get(&ui_active)) {
 		return -EBUSY;
 	}
@@ -382,8 +395,10 @@ int reel_display_blank(bool on)
 		return -ENODEV;
 	}
 
-	return on ? display_blanking_on(display_dev) :
-		    display_blanking_off(display_dev);
+	k_mutex_lock(&backlight_lock, K_FOREVER);
+	ret = on ? display_blanking_on(display_dev) : display_blanking_off(display_dev);
+	k_mutex_unlock(&backlight_lock);
+	return ret;
 #else
 	ARG_UNUSED(on);
 	return -ENOTSUP;
@@ -436,7 +451,7 @@ int reel_quick_display(const char **detail)
 int reel_quick_backlight(const char **detail)
 {
 #if REEL_HAS_BACKLIGHT
-	struct reel_display_info info;
+	struct suniv_display_stats stats;
 	int ret;
 
 	if (!device_is_ready(backlight_dev)) {
@@ -444,24 +459,28 @@ int reel_quick_backlight(const char **detail)
 		return -ENODEV;
 	}
 
-	/* Write the current value back: exercises the PWM path without changing
-	 * the visible brightness. */
-	ret = reel_display_get_info(&info);
-	if (ret != 0) {
-		*detail = "backlight state unavailable";
-		return ret;
+	if (!device_is_ready(display_dev)) {
+		*detail = "display not ready";
+		return -ENODEV;
 	}
 
-	ret = reel_display_set_brightness(info.brightness);
+	k_mutex_lock(&backlight_lock, K_FOREVER);
+	ret = suniv_display_get_stats(display_dev, &stats);
 	if (ret != 0) {
-		*detail = "backlight brightness write failed";
-		return ret;
+		*detail = "display state unavailable";
+	} else if (stats.blanked) {
+		/* The standard setter would only cache the value while blanked. */
+		*detail = "display blanked, PWM test skipped";
+		ret = -ENOTSUP;
+	} else {
+		ret = display_set_brightness(display_dev, stats.brightness);
+		*detail = ret == 0 ? "brightness write accepted" :
+				     "backlight brightness write failed";
 	}
-
-	*detail = "backlight device ready; brightness path OK";
-	return 0;
+	k_mutex_unlock(&backlight_lock);
+	return ret;
 #else
-	*detail = "backlight driver not built or DT alias missing";
+	*detail = "display backlight not configured";
 	return -ENOTSUP;
 #endif
 }
