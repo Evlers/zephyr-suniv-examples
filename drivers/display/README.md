@@ -84,8 +84,10 @@ display_test gradient
 display_test dither [on|off]
 display_test scale [rgb565|yuyv|nv12|i420|tiled|nv16t] [width height] [layer N]
 display_test scale_stop
-display_test wb
+display_test wb [rgb565|yuyv|nv12|i420|tiled|nv16t] [src_w src_h [dst_w dst_h]]
 display_test wb 160 120 480 360
+display_test wb nv12 160 120
+display_test wb nv16t 160 120 480 360
 display_test wb 201 101
 display_test partial
 display_test solid f800
@@ -129,7 +131,7 @@ display_test clear
 | `display_test scale nv16t 160 120` | MB32 tiled NV16（4:2:2，32x32 亮度 tile、32x32 亮度坐标色度 tile）源，走 DEFE 的 MB32 UV combined + YUV422 输入；对应 VE 解码 4:2:2/4:4:4 JPEG 的 NV16 输出布局。 |
 | `display_test scale 320 240 layer 1` | 把 DEFE 输出送到 LAYER1 叠加层（pipe 1、priority 1、XRGB8888），LAYER0 继续扫描当前 framebuffer；用于验证 UI + 视频窗口的硬件合成。DEFE 同时只能接一个层。 |
 | `display_test scale_stop` | 停止 DEFE 流并恢复目标层：LAYER0 回到 1:1 扫描，叠加层清掉 VDOEN 并关闭。 |
-| `display_test wb [src_w src_h [dst_w dst_h]]` | 不改变屏幕；用 RGB565 彩条/网格源生成 160x120（可自定义源和目标尺寸），经 DEFE 独立写回转为 ARGB8888 到内存。检查颜色、行距、边界哨兵和尾部 padding，并打印耗时与 `writebacks/wb_errors`。有 DEFE 直显流在运行时返回 `-EBUSY`（-16）且不影响在播画面。 |
+| `display_test wb [rgb565\|yuyv\|nv12\|i420\|tiled\|nv16t] [src_w src_h [dst_w dst_h]]` | 不改变屏幕；按指定源格式（默认 RGB565）生成彩条/网格测试图（默认 160x120，可自定义源和目标尺寸），经 DEFE 独立写回转为 ARGB8888 到内存。检查颜色、行距、边界哨兵和尾部 padding，并打印耗时与 `writebacks/wb_errors`；RGB565 源在等尺寸写回时还会检查 32x32 网格点。有 DEFE 直显流在运行时返回 `-EBUSY`（-16）且不影响在播画面。 |
 | `display_test scale <panel_w> <panel_h>` | 源尺寸等于当前面板：RGB565 framebuffer 下走 1:1 零拷贝；RGB888 framebuffer（例如 Nano）下 RGB565 源仍走 DEFE，因为源格式不是图层格式。 |
 | `display_test partial` | 从左上角开始写 64x64 红色方块，按阶梯向右下排列；超出面板高度时停止。 |
 | `display_test solid f800` | 全屏填充指定 RGB565 颜色（示例 `f800` 为红色）。 |
@@ -137,8 +139,8 @@ display_test clear
 | `display_test alpha` | 5 条 `RGB(255,0,0)` 竖条，A=00/40/80/c0/ff；串口逐条读回帧缓冲。 |
 | `display_test global_alpha [0..255\|off]` | 设置 DEBE LAYER0 整层 alpha；255 不透明，128 半透明，0 只剩 backcolor，`off` 关闭。设置前自动 unblank；无参数打印当前状态。 |
 | `display_test overlay on\|off [1..3\|all]` | 在 LAYER0 彩条上叠加单个 LAYER：200x200 ARGB8888 黑色块，A 从左到右 0→255。缺省 plane 1；`off all` 关闭 1..3。 |
-| `display_test overlay multi` | 同时启用 LAYER1/2/3：三块 200x200 黑色 alpha 渐变，位置 (20,100)/(260,100)/(140,400)，priority 1/2/3。 |
-| `display_test overlay priority` | 两个重叠 plane：LAYER1 黑色 A=255 @(100,250) priority1，LAYER2 黑色 A=64 @(180,330) priority2；用于观察重叠区域的优先级接管行为。 |
+| `display_test overlay multi` | LAYER1 至 3 显示三块黑色透明渐变，按面板尺寸排列在左上、右上和底部中央，优先级依次为 1、2、3。 |
+| `display_test overlay priority` | 两个黑色图层在面板中心附近重叠。LAYER1 为 A=255、优先级 1，LAYER2 为 A=64、优先级 2。重叠区域由 LAYER2 覆盖。 |
 | `display_test overlay rgb565` | LAYER1 扫描 RGB565 帧缓冲：200x200 黑底白色边框，plane 整层 alpha=128；用于 2 字节 plane 格式和 plane global alpha。 |
 | `display_test overlay rgb888` | LAYER1 使用 3 字节 RGB888 缓冲：200x200 黑底白边；验证 RGB888 plane 格式。 |
 | `display_test overlay xrgb8888` | LAYER1 使用 4 字节 XRGB8888 缓冲：200x200 白底黑边，X 字节为 0；验证 XRGB8888 plane 格式。 |
@@ -172,9 +174,10 @@ display_test clear
   R3/Reel 默认 `rgb565`，Reel 的 ARGB8888 用
   `boards/evlers_reel_argb8888.overlay`；`bars/solid/color/partial/stress/read`
   按当前格式生成或读取。
-- `display_test scale` 的源格式由可选格式参数选择（默认 RGB565，也支持
-  `yuyv`/`nv12`/`i420`/`tiled`/`nv16t`），和 `framebuffer-format` 无关；源尺寸等于
-  面板时是否走 1:1 取决于当前图层格式和源格式（只有 RGB565 有 1:1 路径）。
+- `display_test scale` 和 `display_test wb` 的源格式由可选格式参数选择
+  （默认 RGB565，也支持 `yuyv`/`nv12`/`i420`/`tiled`/`nv16t`），和
+  `framebuffer-format` 无关；`scale` 的源尺寸等于面板时是否走 1:1 取决于
+  当前图层格式和源格式（只有 RGB565 有 1:1 路径）。
 - `rgb-order = "rgb" | "bgr"` 对应 DEBE LAYER0 ATTR1 bit2 的 B/R 交换，
   同时作用于 1:1 图层和 DEFE 的 XRGB8888 图层，默认 `rgb`。Zephyr
   `PIXEL_FORMAT_RGB_888` 在 little-endian 上是 B,G,R 内存顺序，默认
@@ -187,15 +190,15 @@ display_test clear
   接出 PE0..PE5 时才是真实 24-bit 输出。24-bit 测试时不要在 PE0 上接
   UART 适配器 TX，否则会和 LCD_D0 输出冲突。
 - `display_test scale` 的源尺寸范围 16..2048，面积不能超过面板像素数；
-  目标矩形保持源宽高比并居中。layer 0 下源尺寸等于面板且为 RGB565 时走
-  1:1 零拷贝。
+  目标矩形保持源宽高比并居中。第 0 层和源均为 RGB565、源尺寸等于面板且
+  行距为宽度的两倍时走 1:1 零拷贝。
 - `scale` 的 `layer N` 选择 DEFE 输出层：N=0（默认）替换 LAYER0 的 SDRAM
   源；N=1..3 作为叠加层合成在 LAYER0 之上。DEFE 同时只能接一个层，用
   `display_test scale_stop` 停止；layer 0 下执行其它显示命令会自动回到 1:1。
 - `display_test scale` 会打印实际源/目标矩形和 `fe_frames`/`conversions`/
   `errors`；只有 RGB565 路径走 CPU 展开，`conversions` 增加，YUV 路径
   （YUYV/NV12/I420/tiled/nv16t）不增加，可用来确认实际走的是哪条路径。
-- NV12/I420 源要求宽高为偶数；RGB565 源尺寸等于面板且走 layer 0 时是
+- NV12/I420 源要求宽高为偶数；RGB565 紧密排列、源尺寸等于面板且走 layer 0 时是
   1:1 零拷贝，其余源格式都经 DEFE 缩放/转换（SCAL 系数表按亮度缩放比例
   选择，色度通道复用同一组 4-tap 系数）。
 - MB32 tiled NV12 布局：亮度按 32x32 像素 tile 排列，色度按 32x64 亮度
@@ -206,9 +209,16 @@ display_test clear
 - MB32 tiled NV16 布局：亮度相同；色度按 32x32 亮度像素 tile 排列（16x32
   色度采样，即 32 字节/行 × 32 行），tile 数按 `ALIGN(height, 32)` 计算，
   色度平面占 `stride * ALIGN(height, 32)` 字节。
-- RGB565 路径需要 `CONFIG_HEAP_MEM_POOL_SIZE`（本示例 2 MiB）把源帧展开成
-  XRGB8888；显示处于消隐时先执行 `display_test blank off`。
-- 其它写帧命令会自动停止 DEFE 并回到 1:1 DEBE 扫描。
+- RGB565 缩放或带行填充的输入会展开到 XRGB8888。转换槽按需分配，每槽
+  `width * height * 4` 字节，连续提交最多使用两槽。示例堆配置为 4 MiB。
+  只有完整帧提交并锁存后，普通写帧才会停止第 0 层视频。叠加层视频独立保留。
+- `struct suniv_display_frame.color_range` 同时控制 DEFE 直显和写回。
+  示例的 YUV 彩条使用默认 `SUNIV_DISPLAY_RANGE_LIMITED`，对应 BT.601
+  视频限幅。JPEG 和 MJPEG 输入使用 `SUNIV_DISPLAY_RANGE_FULL`。
+  RGB 输入绕过 CSC。消隐时先执行 `display_test blank off`。
+- `display_test wb` 支持与 `scale` 相同的源格式；YUV/tiled 源按对应色度
+  子采样和 tiled 布局生成测试图，可用于验证 VE 解码输出经 DEFE 写回的
+  布局与颜色。
 - `display_test wb` 对应驱动扩展 `suniv_display_writeback_scaled(dev, &frame,
   dst_w, dst_h, dst, dst_len)`：DEFE 写回输出是紧密排列的 32 位 ARGB8888
   （字值 0xAARRGGBB，小端内存字节 B,G,R,A，A=0xff；行距 = `dst_w * 4`），
@@ -216,6 +226,10 @@ display_test clear
   `ROUND_UP(dst_w * dst_h * 4, 32) + 32`（DEFE 可能写入最后一个像素后的
   突发 padding，最多 16 字节实测；该 32 字节 padding 内容未定义）。驱动负责
   源平面和目标缓冲区的 cache clean/invalidate，完成后 CPU 可直接读取。
+  示例在目标区（含填充）前后各放置 32 字节哨兵，写回前清理哨兵缓存，检查前
+  使缓存行失效。填充变化只计入 `pad_written`。哨兵损坏返回 `-EOVERFLOW`，
+  目标区（含填充）不能和任一源平面重叠。`coverage=8/8` 表示采样覆盖全部彩条，
+  覆盖不足返回 `-ENODATA`，颜色或网格校验失败返回 `-EILSEQ`，可用 `retval` 查看命令返回值。
   写回与直显共用 DEFE，若 `suniv_display_present_scaled()` 的播放在途则返回
   `-EBUSY` 并保留在播画面；写回不修改 DEBE/TCON，屏幕保持当前画面。超时
   （`CONFIG_DISPLAY_SUNIV_FE_WB_TIMEOUT_MS`，默认 100 ms）返回 `-ETIMEDOUT`
