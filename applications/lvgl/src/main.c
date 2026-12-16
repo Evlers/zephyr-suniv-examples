@@ -219,7 +219,13 @@ int main(void)
 	}
 
 	lvgl_lock();
-	(void)lv_port_disp_attach();
+	int ret = lv_port_disp_attach();
+
+	if (ret != 0) {
+		lvgl_unlock();
+		printk("lvgl: display attachment failed: %d\n", ret);
+		return ret;
+	}
 	start_demo();
 	/* Ping from the UI tick: if LVGL stops running, the shared keeper stops
 	 * feeding wdt0 and the SoC resets. */
@@ -229,6 +235,5 @@ int main(void)
 #endif
 	lvgl_unlock();
 
-	(void)display_blanking_off(display);
-	return 0;
+	return display_blanking_off(display);
 }

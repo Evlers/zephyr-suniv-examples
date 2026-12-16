@@ -65,12 +65,9 @@ west build -p always -b evlers_reel/f1c100s \
 **应用帧缓冲**：`LV_Z_SUNIV_DIRECT_SCANOUT_EXTFB` 在应用 `.bss` 里放两块
 480x800 RGB565、32 字节对齐的静态帧缓冲（三缓冲选项再加一块），用
 `lv_display_set_buffers()`/`lv_display_set_3rd_draw_buffer()` 交给 LVGL；驱动
-不分配、不校验这些指针。三缓冲需调用
-`suniv_display_set_present_buffers(dev, 3)` 告知驱动 fence 宽度。
-
-触摸驱动 UI 推荐**双缓冲**：三缓冲允许渲染提前排到下一帧，但会多一帧
-排队延迟，滑动起步时能感觉到跳帧；双缓冲需要等 fence 后才能复用缓冲，
-帧率略低但跟手更好。三缓冲只用于需要最大吞吐的 benchmark。
+只接收当前提交的帧地址。双缓冲与三缓冲共用同一套提交和同步接口。DEBE
+一次只能等待一个新地址生效。复用上一块扫描缓冲之前，应用通过
+`suniv_display_wait_presented()` 确认切换完成。
 
 应用默认配置：DIRECT 直扫 + 双缓冲（`LV_Z_SUNIV_DIRECT_SCANOUT_EXTFB`
 + `LV_Z_DOUBLE_VDB`，应用 `.bss` 两块 RGB565 framebuffer，VSYNC fence）、
@@ -90,16 +87,16 @@ west build -p always -b evlers_reel/f1c100s \
     -DCONFIG_LV_Z_DEMO_BENCHMARK=y \
     -DCONFIG_LV_Z_SUNIV_DIRECT_TIMING=y
 
-xfel ddr
-xfel write 0x80000000 build/lvgl-benchmark/zephyr/zephyr.bin
-xfel exec 0x80000000
+suniv-bootloader/tools/fel_debug_run.sh build/lvgl-benchmark/zephyr/zephyr.bin
 ```
 
 16 个场景约 70 s，结束时通过 `LV_LOG` 输出 CSV（`Name, Avg. CPU, Avg. FPS,
 Avg. time, render time, flush time`）。再加
 `-DCONFIG_LV_Z_SUNIV_DIRECT_SCANOUT_EXTFB3=y` 得到三缓冲版本（第三块
 framebuffer 由应用 `.bss` 提供）。直扫路径下三块缓冲都通过
-`suniv_display_present_fb()` 提交，驱动不保存 framebuffer。
+`suniv_display_present_fb()` 提交。DEBE 同时只有一个待锁存地址，LVGL
+在同步另外两块缓冲之前等待该地址生效。提交或等待失败时，保留脏区并安排
+整帧重试。主动消隐时等待恢复显示，第三块缓冲初始化失败会终止挂接。
 
 ### 性能数据
 

@@ -27,6 +27,9 @@
 #if defined(CONFIG_LV_Z_SUNIV_DIRECT_SCANOUT_EXTFB) && \
 	defined(CONFIG_LV_Z_SUNIV_SWAP_STATS) && defined(CONFIG_SHELL)
 #include <zephyr/shell/shell.h>
+#if defined(CONFIG_DISPLAY_SUNIV_TEST_HOOKS) && defined(CONFIG_DISPLAY_SUNIV_INTERNAL_FB)
+#include <zephyr/drivers/display/suniv_display_test.h>
+#endif
 #endif
 
 #include <lvgl.h>
@@ -98,23 +101,93 @@ static void ext_note_area(const lv_area_t *area)
 	ext_dirty.y1 = MAX(ext_dirty.y1, (uint16_t)area->y2 + 1U);
 }
 
+/* LVGL rotates buffers even if its void flush callback reports no
+ * progress. Keep the rendered source separate from confirmed scanout.
+ */
+static uint8_t *ext_rendered;
+static bool ext_pending;
+static bool ext_full_clean;
+#if defined(CONFIG_LV_Z_DOUBLE_VDB)
+static bool ext_needs_clean[EXT_FB_COUNT];
+#endif
+static bool ext_restart;
+static lv_timer_t *ext_retry;
+
+static void ext_recover(int err)
+{
+	/* A failed load can leave the old buffer scanning. Stop output
+	 * before LVGL writes it. Respect an intentional user blank.
+	 */
+	if (err != -EAGAIN) {
+		int ret = display_blanking_on(direct_display);
+
+		ext_restart = true;
+		printk("lvgl: scanout failed %d, stopped output (%d)\n", err, ret);
+	}
+	ext_pending = false;
+	ext_full_clean = true;
+	lv_timer_resume(ext_retry);
+}
+
 static void ext_wait_cb(lv_display_t *display)
 {
 	ARG_UNUSED(display);
-	(void)suniv_display_wait_presented(direct_display);
+	if (!ext_pending) {
+		return;
+	}
+
+	int ret = suniv_display_wait_presented(direct_display);
+
+	if (ret != 0) {
+		ext_recover(ret);
+		return;
+	}
+	ext_pending = false;
+	ext_dirty.valid = false;
+	lv_timer_pause(ext_retry);
+}
+
+static void ext_retry_cb(lv_timer_t *timer)
+{
+	struct suniv_display_stats stats;
+	int ret;
+
+	if (ext_pending) {
+		ext_wait_cb(NULL);
+		return;
+	}
+	if (ext_restart) {
+		ret = display_blanking_off(direct_display);
+		if (ret != 0) {
+			return;
+		}
+		ext_restart = false;
+	}
+	if (suniv_display_get_stats(direct_display, &stats) != 0 || stats.blanked) {
+		return;
+	}
+	/* Retry even on a static screen. The timer runs in the LVGL thread. */
+	ret = suniv_display_present_fb(direct_display, ext_rendered, NULL);
+	if (ret != 0) {
+		ext_recover(ret);
+		return;
+	}
+	ext_pending = true;
+	ext_full_clean = false;
+	ext_wait_cb(NULL);
 }
 
 static void ext_flush_cb(lv_display_t *display, const lv_area_t *area,
 			 uint8_t *px_map)
 {
+	int ret;
+
+	ext_note_area(area);
 	if (!lv_display_flush_is_last(display)) {
-		ext_note_area(area);
 		lv_display_flush_ready(display);
 		return;
 	}
-
-	ext_note_area(area);
-
+	ext_rendered = px_map;
 #if defined(CONFIG_LV_Z_DOUBLE_VDB)
 	struct suniv_display_rect rect = {
 		.x = ext_dirty.x0,
@@ -123,13 +196,24 @@ static void ext_flush_cb(lv_display_t *display, const lv_area_t *area,
 		.h = ext_dirty.y1 - ext_dirty.y0,
 	};
 
-	(void)suniv_display_present_fb(direct_display, px_map,
-				       ext_dirty.valid ? &rect : NULL);
+	for (size_t i = 0; i < EXT_FB_COUNT; i++) {
+		if (px_map == ext_fb[i] && ext_needs_clean[i]) {
+			ext_full_clean = true;
+			ext_needs_clean[i] = false;
+		}
+	}
+	ret = suniv_display_present_fb(direct_display, px_map, ext_full_clean ? NULL : &rect);
 #else
-	(void)suniv_display_present_fb(direct_display, px_map, NULL);
+	ret = suniv_display_present_fb(direct_display, px_map, NULL);
 #endif
-	ext_dirty.valid = false;
-	/* The wait callback fences the presented buffer before LVGL reuses it. */
+	if (ret != 0) {
+		ext_recover(ret);
+		lv_display_flush_ready(display);
+		return;
+	}
+	ext_pending = true;
+	ext_full_clean = false;
+	/* Clear damage only once the wait callback has confirmed the latch. */
 }
 
 #if defined(CONFIG_LV_Z_DOUBLE_VDB)
@@ -149,11 +233,15 @@ static void ext_sync_cb(lv_display_t *display, const lv_area_t *area)
 	uint32_t width = lv_display_get_horizontal_resolution(display);
 	size_t row_bytes = (size_t)lv_area_get_width(area) * 2U;
 	size_t offset = ((size_t)area->y1 * width + area->x1) * 2U;
-	void *src = (void *)suniv_display_last_presented(direct_display);
+	const uint8_t *src = ext_rendered;
 	void *dest[2];
 	uint32_t dest_count = 1U;
 	void *dst;
 
+	/* Both the active buffer and the third buffer are sync targets.
+	 * Neither may still be scanned when the first row is touched.
+	 */
+	ext_wait_cb(display);
 	if (src == NULL) {
 		lv_display_sync_ready(display);
 		return;
@@ -195,7 +283,15 @@ static void ext_sync_cb(lv_display_t *display, const lv_area_t *area)
 					   (size_t)row * width * 2U;
 
 			memcpy(dst_row, src_row, row_bytes);
-			sys_cache_data_flush_range(dst_row, row_bytes);
+			if (IS_ENABLED(CONFIG_DCACHE) &&
+			    sys_cache_data_flush_range(dst_row, row_bytes) != 0) {
+				/* Each affected buffer needs a full clean on reuse. */
+				for (size_t i = 0; i < EXT_FB_COUNT; i++) {
+					if (dest[d] == ext_fb[i]) {
+						ext_needs_clean[i] = true;
+					}
+				}
+			}
 		}
 	}
 #if defined(CONFIG_LV_Z_SUNIV_DIRECT_TIMING)
@@ -236,33 +332,25 @@ int lv_port_disp_attach(void)
 		return -EINVAL;
 	}
 
-	(void)suniv_display_set_present_buffers(
-		direct_display,
-		IS_ENABLED(CONFIG_LV_Z_SUNIV_DIRECT_SCANOUT_EXTFB3) ? 3U : 2U);
+#if defined(CONFIG_LV_Z_SUNIV_DIRECT_SCANOUT_EXTFB3)
+	if (lv_draw_buf_init(&ext_draw_buf3, EXT_FB_WIDTH, EXT_FB_HEIGHT, cf,
+			     EXT_FB_STRIDE, ext_fb[2], EXT_FB_SIZE) != LV_RESULT_OK) {
+		return -EINVAL;
+	}
+#endif
 
+	ext_retry = lv_timer_create(ext_retry_cb, 100, NULL);
+	if (ext_retry == NULL) {
+		return -ENOMEM;
+	}
+	lv_timer_pause(ext_retry);
 #if defined(CONFIG_LV_Z_DOUBLE_VDB)
-	/* LVGL renders into fb1 first; fb0 is the other direct-mode buffer. */
 	lv_display_set_buffers(disp, ext_fb[1], ext_fb[0], EXT_FB_SIZE,
 			       LV_DISPLAY_RENDER_MODE_DIRECT);
 #if defined(CONFIG_LV_Z_SUNIV_DIRECT_SCANOUT_EXTFB3)
-	if (lv_draw_buf_init(&ext_draw_buf3, EXT_FB_WIDTH, EXT_FB_HEIGHT, cf,
-			     EXT_FB_STRIDE, ext_fb[2],
-			     EXT_FB_SIZE) == LV_RESULT_OK) {
-		lv_display_set_3rd_draw_buffer(disp, &ext_draw_buf3);
-		printk("lvgl: app fb0=%p fb1=%p fb2=%p stride=%u align32=%u\n",
-		       ext_fb[0], ext_fb[1], ext_fb[2], EXT_FB_STRIDE,
-		       (uint32_t)(((uintptr_t)ext_fb[0] |
-				   (uintptr_t)ext_fb[1] |
-				   (uintptr_t)ext_fb[2]) & 31U));
-	} else {
-		printk("lvgl: third draw buffer init failed\n");
-	}
-#else
-	printk("lvgl: app fb0=%p fb1=%p stride=%u align32=%u\n",
-	       ext_fb[0], ext_fb[1], EXT_FB_STRIDE,
-	       (uint32_t)(((uintptr_t)ext_fb[0] |
-			   (uintptr_t)ext_fb[1]) & 31U));
+	lv_display_set_3rd_draw_buffer(disp, &ext_draw_buf3);
 #endif
+	printk("lvgl: %u direct buffers, stride=%u\n", EXT_FB_COUNT, EXT_FB_STRIDE);
 	lv_display_set_flush_wait_cb(disp, ext_wait_cb);
 	lv_display_set_sync_cb(disp, ext_sync_cb);
 #else
@@ -459,7 +547,7 @@ void lv_port_disp_dump_stats(void)
 #endif
 }
 
-#if defined(CONFIG_LV_Z_SUNIV_SWAP_STATS)
+#if defined(CONFIG_LV_Z_SUNIV_SWAP_STATS) && defined(CONFIG_SHELL)
 struct lv_port_disp_test_result {
 	const void *before;
 	const void *after;
@@ -493,37 +581,6 @@ static int lv_port_disp_blank_test(bool on,
 	return ret;
 }
 
-#if defined(CONFIG_DISPLAY_SUNIV_TEST_HOOKS)
-static int lv_port_disp_clear_test(bool prime_fb1,
-				   struct lv_port_disp_test_result *result)
-{
-	struct suniv_display_stats stats = {0};
-	int ret;
-
-	if (result == NULL) {
-		return -EINVAL;
-	}
-
-	memset(result, 0, sizeof(*result));
-	if (prime_fb1) {
-		/* Make the app's fb1 the last presented frame, so recovery
-		 * must restore it rather than the internal fb0 fallback. */
-		(void)suniv_display_present_fb(direct_display, ext_fb[1], NULL);
-	}
-	result->before = suniv_display_last_presented(direct_display);
-	suniv_display_debug_fail_next_load(direct_display);
-	ret = display_clear(direct_display);
-	(void)suniv_display_get_stats(direct_display, &stats);
-	result->after = suniv_display_last_presented(direct_display);
-	result->scan = suniv_display_get_scan_buffer(direct_display);
-	result->load_timeouts = stats.debe_load_timeouts;
-	result->drops = stats.frame_drops;
-	result->blanked = stats.blanked;
-	return ret;
-}
-#endif /* CONFIG_DISPLAY_SUNIV_TEST_HOOKS */
-
-#if defined(CONFIG_SHELL)
 static int cmd_blanktest(const struct shell *sh, size_t argc, char **argv)
 {
 	struct lv_port_disp_test_result result;
@@ -550,15 +607,56 @@ static int cmd_blanktest(const struct shell *sh, size_t argc, char **argv)
 
 SHELL_CMD_ARG_REGISTER(blanktest, NULL, "blanktest on|off", cmd_blanktest, 2, 0);
 
+/* Without an internal framebuffer display_clear() cannot consume the
+ * injected fault, leaving it armed for an unrelated display operation.
+ */
+#if defined(CONFIG_DISPLAY_SUNIV_TEST_HOOKS) && defined(CONFIG_DISPLAY_SUNIV_INTERNAL_FB)
+static int lv_port_disp_clear_test(bool prime_fb1,
+				   struct lv_port_disp_test_result *result)
+{
+	struct suniv_display_stats stats = {0};
+	int ret;
+
+	if (result == NULL) {
+		return -EINVAL;
+	}
+
+	memset(result, 0, sizeof(*result));
+	result->before = suniv_display_last_presented(direct_display);
+	if (prime_fb1) {
+		/* Make the app's fb1 the last presented frame, so recovery
+		 * must restore it rather than the internal fb0 fallback. */
+		ret = suniv_display_present_fb(direct_display, ext_fb[1], NULL);
+		if (ret != 0) {
+			goto report;
+		}
+		ret = suniv_display_wait_presented(direct_display);
+		if (ret != 0) {
+			goto report;
+		}
+	}
+	ret = suniv_display_get_stats(direct_display, &stats);
+	if (ret != 0 || stats.blanked) {
+		ret = ret != 0 ? ret : -EAGAIN;
+		goto report;
+	}
+	result->before = suniv_display_last_presented(direct_display);
+	suniv_display_debug_fail_next_load(direct_display);
+	ret = display_clear(direct_display);
+
+report:
+	(void)suniv_display_get_stats(direct_display, &stats);
+	result->after = suniv_display_last_presented(direct_display);
+	result->scan = suniv_display_get_scan_buffer(direct_display);
+	result->load_timeouts = stats.debe_load_timeouts;
+	result->drops = stats.frame_drops;
+	result->blanked = stats.blanked;
+	return ret;
+}
+
 static int cmd_cleartest(const struct shell *sh, size_t argc, char **argv)
 {
 	bool prime_fb1 = argc > 1 && strcmp(argv[1], "fb1") == 0;
-
-#if !defined(CONFIG_DISPLAY_SUNIV_TEST_HOOKS)
-	ARG_UNUSED(prime_fb1);
-	shell_error(sh, "cleartest: CONFIG_DISPLAY_SUNIV_TEST_HOOKS is not enabled");
-	return -ENOTSUP;
-#else
 	struct lv_port_disp_test_result result;
 	int ret;
 
@@ -568,13 +666,12 @@ static int cmd_cleartest(const struct shell *sh, size_t argc, char **argv)
 		    ret, result.before, result.after, result.scan,
 		    result.load_timeouts, result.drops, result.blanked);
 	return ret;
-#endif
 }
 
 SHELL_CMD_REGISTER(cleartest, NULL, "Clear and exercise load recovery",
 		   cmd_cleartest);
-#endif /* CONFIG_SHELL */
-#endif /* CONFIG_LV_Z_SUNIV_SWAP_STATS */
+#endif /* CONFIG_DISPLAY_SUNIV_TEST_HOOKS && CONFIG_DISPLAY_SUNIV_INTERNAL_FB */
+#endif /* CONFIG_LV_Z_SUNIV_SWAP_STATS && CONFIG_SHELL */
 
 #else /* CONFIG_LV_Z_SUNIV_DIRECT_SCANOUT_EXTFB */
 
