@@ -54,9 +54,6 @@ static bool sync_pending;
 static uint64_t capacity_bytes;
 static const char *status_reason = "not initialized";
 
-static void storage_work_handler(struct k_work *work);
-static K_WORK_DELAYABLE_DEFINE(storage_work, storage_work_handler);
-
 static bool has_host(void)
 {
 	return atomic_get(&host_state) != HOST_DETACHED;
@@ -187,6 +184,21 @@ static int mount_locked(void)
 	return ret;
 }
 
+static void storage_work_handler(struct k_work *work)
+{
+	ARG_UNUSED(work);
+
+	k_mutex_lock(&storage_lock, K_FOREVER);
+	if (has_host()) {
+		(void)unmount_locked();
+	} else {
+		(void)mount_locked();
+	}
+	k_mutex_unlock(&storage_lock);
+}
+
+static K_WORK_DELAYABLE_DEFINE(storage_work, storage_work_handler);
+
 int reel_usb_storage_select(enum reel_usb_storage_medium medium)
 {
 	int ret = 0;
@@ -305,19 +317,6 @@ void reel_usb_storage_get_info(struct reel_usb_storage_info *out)
 		.capacity_bytes = capacity_bytes,
 		.reason = host && ret == 0 && !mounted ? "exported to the USB host" : status_reason,
 	};
-	k_mutex_unlock(&storage_lock);
-}
-
-static void storage_work_handler(struct k_work *work)
-{
-	ARG_UNUSED(work);
-
-	k_mutex_lock(&storage_lock, K_FOREVER);
-	if (has_host()) {
-		(void)unmount_locked();
-	} else {
-		(void)mount_locked();
-	}
 	k_mutex_unlock(&storage_lock);
 }
 

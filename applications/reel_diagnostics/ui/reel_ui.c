@@ -17,18 +17,6 @@ static const char *const result_labels[] = {
 
 struct reel_ui_state reel_ui;
 
-static void update(lv_timer_t *timer);
-
-void reel_ui_request(lv_event_t *event)
-{
-    uintptr_t action_data = (uintptr_t)lv_event_get_user_data(event);
-    reel_ui.port.action(reel_ui.port.context, reel_ui.page, (reel_action_t)(action_data & 0xff),
-                   (int32_t)(action_data >> 8));
-    if (reel_ui.page == REEL_WIFI) {
-        update(NULL);
-    }
-}
-
 uintptr_t reel_ui_binding(reel_action_t action, unsigned value)
 {
     return (uintptr_t)action | ((uintptr_t)value << 8);
@@ -128,6 +116,16 @@ static void update(lv_timer_t *timer)
         lv_arc_set_value(reel_ui.meter, (int32_t)done);
     } else if (reel_ui.meter) {
         lv_bar_set_value(reel_ui.meter, v.level, LV_ANIM_OFF);
+    }
+}
+
+void reel_ui_request(lv_event_t *event)
+{
+    uintptr_t action_data = (uintptr_t)lv_event_get_user_data(event);
+    reel_ui.port.action(reel_ui.port.context, reel_ui.page, (reel_action_t)(action_data & 0xff),
+                   (int32_t)(action_data >> 8));
+    if (reel_ui.page == REEL_WIFI) {
+        update(NULL);
     }
 }
 
