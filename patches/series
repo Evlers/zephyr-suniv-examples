@@ -2,3 +2,5 @@
 # A directory under patches/ that is not listed here is applied last,
 # alphabetically.
 esp_hosted_mcu
+usbd_hid
+usbd_msc

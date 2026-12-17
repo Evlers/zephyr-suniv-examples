@@ -1,0 +1,14 @@
+diff --git a/subsys/usb/device_next/class/usbd_msc_scsi.c b/subsys/usb/device_next/class/usbd_msc_scsi.c
+index ad88b08af2a..911fd8ed987 100644
+--- a/subsys/usb/device_next/class/usbd_msc_scsi.c
++++ b/subsys/usb/device_next/class/usbd_msc_scsi.c
+@@ -499,5 +499,6 @@ static int fill_inquiry(struct scsi_ctx *ctx,
+ 
+-	strncpy(r.scsi_vendor, ctx->vendor, sizeof(r.scsi_vendor));
+-	strncpy(r.product, ctx->product, sizeof(r.product));
+-	strncpy(r.revision, ctx->revision, sizeof(r.revision));
++	/* Fixed-width fields, zero-padded by the response initialization. */
++	memcpy(r.scsi_vendor, ctx->vendor, strnlen(ctx->vendor, sizeof(r.scsi_vendor)));
++	memcpy(r.product, ctx->product, strnlen(ctx->product, sizeof(r.product)));
++	memcpy(r.revision, ctx->revision, strnlen(ctx->revision, sizeof(r.revision)));
+ 

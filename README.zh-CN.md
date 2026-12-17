@@ -57,6 +57,8 @@ LVGL 应用由 UI 定时器上报。收到真实心跳并首次成功喂狗后�
 ## 补丁
 
 esp-hosted 示例需要先在 Zephyr 检出上应用 esp-hosted-mcu 补丁系列。
+USB HID 示例使用 `usbd_hid` 补丁，避免接口关闭时重新提交已取消的 OUT 传输；
+USB MSC 示例使用 `usbd_msc` 补丁处理定长 INQUIRY 字段。
 `west update` 后在工作区根目录执行：
 
 ```sh

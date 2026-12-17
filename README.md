@@ -63,7 +63,10 @@ resets when the watchdog expires and loses any DDR-only image.
 ## Patches
 
 The esp-hosted example requires the esp-hosted-mcu patch series applied to
-the Zephyr checkout. After `west update`, from the workspace root:
+the Zephyr checkout. The USB HID example uses the `usbd_hid` patch to stop
+requeuing cancelled OUT transfers when the interface is disabled; the USB MSC
+example uses the `usbd_msc` patch for fixed-width INQUIRY fields. After
+`west update`, from the workspace root:
 
 ```sh
 python zephyr-suniv-examples/patches/apply.py zephyr

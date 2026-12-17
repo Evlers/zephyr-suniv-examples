@@ -1,0 +1,10 @@
+diff --git a/subsys/usb/device_next/class/usbd_hid.c b/subsys/usb/device_next/class/usbd_hid.c
+index 74cce4dadab..3f8b0415c51 100644
+--- a/subsys/usb/device_next/class/usbd_hid.c
++++ b/subsys/usb/device_next/class/usbd_hid.c
+@@ -125,3 +125,4 @@ static int usbd_hid_request(struct usbd_class_data *const c_data,
+ 	if (bi->ep == hid_get_out_ep(c_data)) {
+-		if (ops->output_report != NULL) {
++		/* On teardown, enable() will prime OUT again on the next configuration. */
++		if (ops->output_report != NULL && err != -ECONNABORTED) {
+ 			if (err == 0) {
