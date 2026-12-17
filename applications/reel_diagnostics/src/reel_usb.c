@@ -280,7 +280,7 @@ int reel_usb_test(void)
 	if (!disk.block_size || disk.block_size > sizeof(block)) {
 		return -ENOTSUP;
 	}
-	return usbh_msc_read_blocks(0, block, 1);
+	return usbh_msc_read_blocks_checked(disk.media_id, 0, block, sizeof(block), 1);
 #elif REEL_HAS_UDC
 	struct reel_usb_info info;
 

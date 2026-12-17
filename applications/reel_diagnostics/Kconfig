@@ -72,6 +72,48 @@ config REEL_OTG_MIN_BATTERY_MV
 	  Require this cell voltage before applying the extra load of USB OTG.
 
 
+# Device-only defaults must not force FatFs or MSC options on the host build.
+if USBD_MSC_CLASS
+
+config USBD_MSC_LUNS_PER_INSTANCE
+	default 1
+
+config USBD_MSC_STACK_SIZE
+	default 2048
+
+config FILE_SYSTEM
+	default y
+
+config FAT_FILESYSTEM_ELM
+	default y
+
+config FS_FATFS_LFN
+	default y
+
+config FILE_SYSTEM_MKFS
+	default y
+
+config FS_FATFS_MKFS
+	default y
+
+# Formatting is only available through the explicit shell command.
+config FS_FATFS_MOUNT_MKFS
+	default n
+
+config FILE_SYSTEM_SHELL
+	default y
+
+config FS_FATFS_CUSTOM_MOUNT_POINT_COUNT
+	default 2
+
+config FS_FATFS_CUSTOM_MOUNT_POINTS
+	default "SD,NAND"
+
+config DISK_DRIVER_FLASH
+	default y
+
+endif # USBD_MSC_CLASS
+
 menu "USB device storage"
 
 choice REEL_USB_STORAGE_MEDIA
