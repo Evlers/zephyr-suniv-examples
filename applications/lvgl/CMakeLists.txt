@@ -30,8 +30,6 @@ target_sources(app PRIVATE
     ${LVGL_DEMOS_DIR}/lv_demos.c
 )
 
-include(${CMAKE_CURRENT_SOURCE_DIR}/../../common/app_watchdog.cmake)
-
 target_include_directories(app PRIVATE
     ${LVGL_DEMOS_DIR}/
 )

@@ -7,8 +7,6 @@ project(reel_diagnostics)
 
 target_include_directories(app PRIVATE include)
 
-include(${CMAKE_CURRENT_SOURCE_DIR}/../../common/app_watchdog.cmake)
-
 target_sources(app PRIVATE
     src/main.c
     src/reel_backend.c

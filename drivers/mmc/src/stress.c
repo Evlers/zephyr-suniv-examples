@@ -15,8 +15,6 @@
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/util.h>
 
-#include "shell_watchdog.h"
-
 #define DISK_NAME		"SD"
 #define SECTOR_SIZE		512U
 #define CHUNK_SECTORS		512U
@@ -55,7 +53,6 @@ static int read_chunks(uint32_t first, uint32_t sectors, uint32_t *crc)
 			return ret;
 		}
 		value = crc32_ieee_update(value, io_buf, todo * SECTOR_SIZE);
-		shell_watchdog_progress();
 	}
 
 	*crc = value;
@@ -136,7 +133,6 @@ static int test_write(uint32_t sector_count)
 		}
 		backup_crc = crc32_ieee_update(backup_crc, backup + done * SECTOR_SIZE,
 					       todo * SECTOR_SIZE);
-		shell_watchdog_progress();
 	}
 
 	for (uint32_t done = 0; done < SCRATCH_SECTORS; done += CHUNK_SECTORS) {
@@ -161,7 +157,6 @@ static int test_write(uint32_t sector_count)
 			printk("mmc_stress: write data mismatch at %u\n", done);
 			failures++;
 		}
-		shell_watchdog_progress();
 	}
 
 restore:
@@ -174,7 +169,6 @@ restore:
 			printk("mmc_stress: restore failed at %u: %d\n", done, ret);
 			return ret;
 		}
-		shell_watchdog_progress();
 	}
 
 	ret = read_chunks(first, SCRATCH_SECTORS, &restore_crc);

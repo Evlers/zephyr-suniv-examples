@@ -29,8 +29,6 @@
 
 #include "fat_read.h"
 
-#include "app_watchdog.h"
-
 LOG_MODULE_REGISTER(usb_host_msc_sample, LOG_LEVEL_INF);
 
 USBH_CONTROLLER_DEFINE(uhs_ctx, DEVICE_DT_GET(DT_NODELABEL(zephyr_uhc0)));
@@ -208,7 +206,5 @@ int main(void)
 	LOG_INF("shell: umsc info | umsc mount | umsc ls / | umsc cat /FILE.TXT");
 	LOG_INF("read-only: no writes or formatting are issued");
 
-
-	app_watchdog_run();
 	return 0;
 }

@@ -87,7 +87,9 @@ west build -p always -b evlers_reel/f1c100s \
     -DCONFIG_LV_Z_DEMO_BENCHMARK=y \
     -DCONFIG_LV_Z_SUNIV_DIRECT_TIMING=y
 
-suniv-bootloader/tools/fel_debug_run.sh build/lvgl-benchmark/zephyr/zephyr.bin
+xfel ddr
+xfel write 0x80000000 build/lvgl-benchmark/zephyr/zephyr.bin
+xfel exec 0x80000000
 ```
 
 16 个场景约 70 s，结束时通过 `LV_LOG` 输出 CSV（`Name, Avg. CPU, Avg. FPS,
@@ -145,10 +147,6 @@ LVGL UI 上叠加独立硬件状态栏，demo 默认不启用。
   自动创建显示设备，flush 走 Zephyr Display API，由 workqueue 驱动。
 - 触摸：GT911 通过 Zephyr Input API 产生事件，LVGL 通过
   `zephyr,touch` chosen 自动创建 pointer 输入设备。
-- 看门狗：bootloader 在跳转前武装 wdt0（16 s）。应用链接
-  `common/app_watchdog.c`，它在 10 s 超时下由系统 workqueue 喂狗，但只在最近
-  3 s 内收到过 `app_watchdog_ping()` 才喂；本 demo 从 LVGL 定时器 ping，所以
-  LVGL 卡死会触发复位。
 - 监测：`LV_USE_SYSMON`、`LV_USE_PERF_MONITOR` 已启用，屏幕上显示 CPU/FPS
   浮层；LVGL 自带 shell 同时启用，用 `lvgl stats` / `lvgl stats memory`
   查看内存。屏幕上的内存浮层需要 LVGL builtin allocator，Zephyr 移植层用

@@ -16,8 +16,6 @@
 #include <zephyr/shell/shell.h>
 #include <zephyr/sys/printk.h>
 
-#include "app_watchdog.h"
-
 static const struct pwm_dt_spec backlight = PWM_DT_SPEC_GET(DT_NODELABEL(backlight));
 static uint8_t brightness;
 
@@ -137,6 +135,5 @@ int main(void)
 	(void)pwm_set_dt(&backlight, backlight.period, 0U);
 	printk("backlight off\n");
 
-	app_watchdog_run();
 	return 0;
 }

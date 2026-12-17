@@ -25,7 +25,6 @@
 #include <lv_demos.h>
 #include <lvgl_zephyr.h>
 
-#include "app_watchdog.h"
 #include "lv_port_disp.h"
 
 #if defined(CONFIG_LV_Z_DEMO_BENCHMARK) && \
@@ -203,13 +202,6 @@ SHELL_CMD_REGISTER(dtiming, NULL, "Print direct-scanout timing counters",
 #endif
 #endif
 
-static void watchdog_ping_cb(lv_timer_t *timer)
-{
-	ARG_UNUSED(timer);
-
-	app_watchdog_ping();
-}
-
 int main(void)
 {
 	const struct device *display = DEVICE_DT_GET(DT_CHOSEN(zephyr_display));
@@ -227,9 +219,6 @@ int main(void)
 		return ret;
 	}
 	start_demo();
-	/* Ping from the UI tick: if LVGL stops running, the shared keeper stops
-	 * feeding wdt0 and the SoC resets. */
-	(void)lv_timer_create(watchdog_ping_cb, 1000, NULL);
 #if defined(CONFIG_LV_Z_SUNIV_SWAP_STATS)
 	(void)lv_timer_create(ext_scene_track_cb, 100, NULL);
 #endif

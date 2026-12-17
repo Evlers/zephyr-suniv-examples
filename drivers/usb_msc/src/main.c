@@ -35,8 +35,6 @@
 
 #include <stdlib.h>
 
-#include "app_watchdog.h"
-
 LOG_MODULE_REGISTER(usb_msc_sample, LOG_LEVEL_INF);
 
 #define SAMPLE_VID		0x2fe3
@@ -368,7 +366,5 @@ int main(void)
 	LOG_INF("USB MSC enabled; raw block device, no filesystem");
 	LOG_INF("Host test: fill/crc/verify <lba> <count> from the shell");
 
-
-	app_watchdog_run();
 	return 0;
 }

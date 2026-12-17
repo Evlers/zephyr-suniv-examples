@@ -20,7 +20,6 @@
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/util.h>
 
-#include "app_watchdog.h"
 #include "suniv_wb_guard.h"
 
 /* Generated framebuffers must match the active panel, which is selected in
@@ -1977,6 +1976,5 @@ int main(void)
 	}
 #endif
 
-	app_watchdog_run();
 	return 0;
 }

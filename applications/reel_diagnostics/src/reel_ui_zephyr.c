@@ -22,8 +22,6 @@
 
 #include <lvgl_zephyr.h>
 
-#include "app_watchdog.h"
-
 #define DISPLAY_NODE DT_CHOSEN(zephyr_display)
 #define UI_REFRESH_MS 900
 
@@ -197,13 +195,6 @@ static void request(void *context, reel_page_t page, reel_action_t action, int32
 	k_sem_give(&worker_wake);
 }
 
-static void watchdog_ping_cb(lv_timer_t *timer)
-{
-	ARG_UNUSED(timer);
-
-	app_watchdog_ping();
-}
-
 int reel_ui_run(void)
 {
 	static const reel_ui_port_t port = { .read = read_view, .action = request };
@@ -227,8 +218,6 @@ int reel_ui_run(void)
 	reel_display_set_ui_active(true);
 	lvgl_lock();
 	reel_ui_init(&port);
-	/* Ping the shared watchdog keeper from the UI tick. */
-	(void)lv_timer_create(watchdog_ping_cb, 1000, NULL);
 	lv_refr_now(display);
 	lvgl_unlock();
 	ret = display_blanking_off(dev);

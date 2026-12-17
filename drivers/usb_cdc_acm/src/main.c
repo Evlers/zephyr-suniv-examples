@@ -19,10 +19,7 @@
 #include <zephyr/usb/usb_ch9.h>
 #include <zephyr/usb/usbd.h>
 
-#include <errno.h>
 #include <string.h>
-
-#include "app_watchdog.h"
 
 LOG_MODULE_REGISTER(usb_cdc_acm_sample, LOG_LEVEL_INF);
 
@@ -257,10 +254,7 @@ int main(void)
 	LOG_INF("USB CDC ACM enabled, waiting for DTR");
 
 	/* Waiting for the host to open the port is normal idle time. */
-	do {
-		app_watchdog_ping();
-		ret = k_sem_take(&dtr_sem, K_SECONDS(1));
-	} while (ret == -EAGAIN);
+	ret = k_sem_take(&dtr_sem, K_FOREVER);
 	if (ret != 0) {
 		LOG_ERR("DTR wait failed: %d", ret);
 		return 0;
@@ -283,6 +277,5 @@ int main(void)
 	uart_irq_rx_enable(cdc_uart);
 	uart_irq_tx_enable(cdc_uart);
 
-	app_watchdog_run();
 	return 0;
 }

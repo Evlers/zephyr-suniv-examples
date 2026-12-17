@@ -19,7 +19,7 @@ inside this repository.
 
 ```text
 zephyr-suniv-examples/
-├── common/                     # shared watchdog keeper
+├── common/                     # shared display write-back guard
 ├── patches/                    # Zephyr patch series used by the examples
 ├── drivers/
 │   ├── spi_nor/                # SPI NOR + flash/spi_id
@@ -30,6 +30,7 @@ zephyr-suniv-examples/
 │   ├── counter/                # timer1/timer2 counter
 │   ├── lradc/                  # 6-bit LRADC sampling
 │   ├── pwm/                    # Evlers Reel backlight PWM
+│   ├── watchdog/               # manual SoC watchdog test
 │   ├── display/                # RGB display / DEBE / TCON
 │   ├── usb_cdc_acm/            # USB OTG device CDC ACM loopback
 │   ├── usb_msc/                # USB OTG device MSC over a RAM disk
@@ -41,24 +42,6 @@ zephyr-suniv-examples/
     ├── audio/                  # music playback + MIC->speaker loopback
     └── esp-hosted/             # ESP-Hosted-MCU Wi-Fi over SPI1
 ```
-
-## Watchdog
-
-The shared keeper arms `wdt0` for 10 s. The system workqueue checks once a
-second for an application ping in the last 3 s. Idle examples ping from
-`app_watchdog_run()` and LVGL applications ping from their UI timer. The
-first successful feed after a real ping confirms the boot.
-
-The examples under `drivers/` use priority 0 for the serial shell and 5 for
-main. With `CONFIG_DRIVER_SHELL_WATCHDOG=y` the shell must also process
-events. The probe works without keyboard input. Long commands must call
-`shell_watchdog_progress()` after each completed chunk and yield CPU time to
-main. The [watchdog example](drivers/watchdog/) controls the device directly
-and uses the same shell check.
-
-For recovery testing only, build with `-DCONFIG_DRIVER_SHELL_HANG_TEST=y`
-after `--`. The `shell_hang` command blocks only the UART shell. The board
-resets when the watchdog expires and loses any DDR-only image.
 
 ## Patches
 
@@ -88,6 +71,7 @@ status.
 | `drivers/counter` | timer1 read-only counter, timer2 alarm/periodic |
 | `drivers/lradc` | Single-channel 6-bit LRADC sampling and ADC shell |
 | `drivers/pwm` | suniv two-channel PWM, Evlers Reel PE6 backlight, safe off |
+| `drivers/watchdog` | Start, feed, disable and verify timeout reset with `wdt_test` |
 | `drivers/display` | DEBE/TCON0 RGB, P0397BR009 (ST7701S), VSYNC double buffer, colour bars |
 | `drivers/usb_cdc_acm` | USB device mode, MUSB UDC/PHY, CDC ACM echo, HS and FS |
 | `drivers/usb_msc` | USB device MSC over a dedicated 4 MiB RAM disk, raw block fill/CRC/verify |

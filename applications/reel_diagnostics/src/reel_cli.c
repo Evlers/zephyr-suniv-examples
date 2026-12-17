@@ -13,7 +13,6 @@
 #include <string.h>
 
 #include <zephyr/drivers/charger/bq24259.h>
-#include <zephyr/irq.h>
 #include <zephyr/kernel.h>
 #include <zephyr/shell/shell.h>
 #include <zephyr/sys/printk.h>
@@ -1552,19 +1551,6 @@ SHELL_STATIC_SUBCMD_SET_CREATE(pmic_cmds,
 	SHELL_CMD(fg, &fg_cmds, "MAX17055 read-only diagnostics", NULL),
 	SHELL_SUBCMD_SET_END);
 
-static int cmd_hang(const struct shell *sh, size_t argc, char **argv)
-{
-	ARG_UNUSED(argc);
-	ARG_UNUSED(argv);
-
-	shell_print(sh, "Deliberately hanging; the watchdog resets the SoC");
-	(void)irq_lock();
-	for (;;) {
-	}
-
-	return 0;
-}
-
 SHELL_STATIC_SUBCMD_SET_CREATE(reel_cmds,
 	SHELL_CMD(status, NULL, "Show all capabilities and availability",
 		  cmd_status),
@@ -1581,8 +1567,6 @@ SHELL_STATIC_SUBCMD_SET_CREATE(reel_cmds,
 	SHELL_CMD(bus, &bus_cmds, "UART2, TWI0, DMA and GPIO", NULL),
 	SHELL_CMD(pmic, &pmic_cmds, "BQ24259/MAX17055 diagnostics and charger policy",
 		  NULL),
-	SHELL_CMD(hang, NULL, "Deliberately hang to test the watchdog",
-		  cmd_hang),
 	SHELL_SUBCMD_SET_END);
 
 SHELL_CMD_REGISTER(reel, &reel_cmds, "Evlers Reel diagnostics", NULL);

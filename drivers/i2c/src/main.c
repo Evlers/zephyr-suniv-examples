@@ -14,8 +14,6 @@
 
 #include <zephyr/device.h>
 
-#include "app_watchdog.h"
-
 extern int i2c_test_init(void);
 extern int irq_test_init(void);
 
@@ -29,6 +27,5 @@ int main(void)
 
 	ret = irq_test_init();
 
-	app_watchdog_run();
 	return ret;
 }

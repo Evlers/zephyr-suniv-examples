@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-# Driver commands must be able to preempt the monitored main loop.
+# Driver commands must be able to preempt application startup and CPU-bound work.
 config MAIN_THREAD_PRIORITY
 	default 5
 
@@ -9,20 +9,5 @@ config SHELL_THREAD_PRIORITY_OVERRIDE
 
 config SHELL_THREAD_PRIORITY
 	default 0
-
-config DRIVER_SHELL_WATCHDOG
-	bool "Require the serial shell to make progress before feeding wdt0"
-	depends on WATCHDOG && SHELL_BACKEND_SERIAL && SHELL_AUTOSTART && MULTITHREADING
-	default y
-	help
-	  Probe the shell event loop even when the console is idle. Long
-	  commands must report progress between bounded operations.
-
-config DRIVER_SHELL_HANG_TEST
-	bool "Enable the destructive shell_hang watchdog test command"
-	depends on DRIVER_SHELL_WATCHDOG
-	help
-	  Enable only for recovery tests. The command blocks the serial
-	  shell without disabling interrupts or stopping the main loop.
 
 source "Kconfig.zephyr"

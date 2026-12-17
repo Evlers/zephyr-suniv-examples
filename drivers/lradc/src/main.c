@@ -11,8 +11,6 @@
 #include <zephyr/drivers/adc.h>
 #include <zephyr/sys/printk.h>
 
-#include "app_watchdog.h"
-
 static const struct adc_dt_spec lradc = ADC_DT_SPEC_GET(DT_PATH(zephyr_user));
 
 int main(void)
@@ -55,6 +53,5 @@ int main(void)
 	printk("Shell: adc %s resolution 6\n", lradc.dev->name);
 	printk("       adc %s read 0\n", lradc.dev->name);
 
-	app_watchdog_run();
 	return 0;
 }

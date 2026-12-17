@@ -272,7 +272,6 @@ CONFIG_NET_ZPERF=y
 CONFIG_NET_ZPERF_SERVER=y
 CONFIG_NET_TCP=y
 CONFIG_ZVFS_POLL_MAX=9
-CONFIG_WATCHDOG=y
 ```
 
 - `CONFIG_SPI_SUNIV=y` 必须显式打开：板级 defconfig 默认关闭。
@@ -330,9 +329,8 @@ west build -b lichee_nano/f1c100s -d build/esp-hosted_lichee_nano \
 
 ## 运行
 
-镜像按工作区的 FEL RAM 运行流程加载（`xfel ddr` → `xfel write` → 先武装
-wdt0 → `xfel exec`），或打包成 container 写入 SPI NOR。串口控制台为 UART2
-（PE7/PE8，115200 8N1）。
+镜像按工作区的 FEL RAM 运行流程加载（`xfel ddr` → `xfel write` → `xfel exec`），
+或打包成 container 写入 SPI NOR。串口控制台为 UART2（PE7/PE8，115200 8N1）。
 
 `wifi connect` 使用选项式参数：`wifi connect -s "<ssid>" -p "<psk>" -k 1`
 （`1` 为 WPA2-PSK，`0` 为开放网络）。只给 `-p` 不给 `-k` 时 shell 会告警

@@ -3,29 +3,25 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * Direct watchdog test. The main thread feeds only after shell progress.
- * An explicit start replaces the automatic 10 s guard with a test interval.
+ * The shell starts each hardware watchdog test explicitly.
  */
 
 #include <stdlib.h>
 
 #include <zephyr/device.h>
-#include <zephyr/drivers/misc/suniv_boot_mailbox.h>
 #include <zephyr/drivers/watchdog.h>
 #include <zephyr/kernel.h>
 #include <zephyr/shell/shell.h>
 #include <zephyr/sys/printk.h>
 
-#include "shell_watchdog.h"
-
-#define DEFAULT_TIMEOUT_MS 10000U
-
 static const struct device *const wdt = DEVICE_DT_GET(DT_NODELABEL(wdt0));
 static K_MUTEX_DEFINE(lock);
+static K_SEM_DEFINE(started, 0, 1);
 static uint32_t feed_count;
 static uint32_t requested_ms;
 static bool feeding;
 
+/* Hold lock across reconfiguration so a feed cannot race a stopped timer. */
 static int start_locked(uint32_t ms)
 {
 	const struct wdt_timeout_cfg cfg = {
@@ -51,6 +47,7 @@ static int start_locked(uint32_t ms)
 		requested_ms = ms;
 		feed_count = 0U;
 		feeding = true;
+		k_sem_give(&started);
 	}
 	return ret;
 }
@@ -100,7 +97,7 @@ static int cmd_start(const struct shell *sh, size_t argc, char **argv)
 	}
 
 	k_mutex_lock(&lock, K_FOREVER);
-	ret = start_locked((uint32_t)ms);
+	ret = device_is_ready(wdt) ? start_locked((uint32_t)ms) : -ENODEV;
 	k_mutex_unlock(&lock);
 	if (ret < 0) {
 		shell_error(sh, "watchdog start failed: %d", ret);
@@ -125,7 +122,7 @@ static int cmd_disable(const struct shell *sh, size_t argc, char **argv)
 	int ret;
 
 	k_mutex_lock(&lock, K_FOREVER);
-	ret = wdt_disable(wdt);
+	ret = device_is_ready(wdt) ? wdt_disable(wdt) : -ENODEV;
 	if (ret == 0) {
 		feeding = false;
 		requested_ms = 0U;
@@ -148,51 +145,28 @@ SHELL_STATIC_SUBCMD_SET_CREATE(wdt_test_cmds,
 
 SHELL_CMD_REGISTER(wdt_test, &wdt_test_cmds, "Suniv watchdog test", NULL);
 
-static int start_guard(void)
-{
-	int ret;
-
-	if (!device_is_ready(wdt)) {
-		return -ENODEV;
-	}
-
-	k_mutex_lock(&lock, K_FOREVER);
-	ret = start_locked(DEFAULT_TIMEOUT_MS);
-	k_mutex_unlock(&lock);
-	if (ret < 0) {
-		printk("watchdog setup failed: %d\n", ret);
-	}
-	return ret;
-}
-
-SYS_INIT(start_guard, APPLICATION, 0);
-
 int main(void)
 {
-	bool confirmed = false;
+	k_timeout_t delay = K_FOREVER;
 
 	printk("Suniv watchdog test: wdt_test info|start <ms>|stop|disable|status\n");
 
-	/* Every supported hardware interval is at least one second. A fixed
-	 * cadence also accommodates shortening the interval from the shell.
+	/* Sleep until the first explicit start. A restart wakes the thread
+	 * immediately even if the previous interval was longer.
 	 */
 	for (;;) {
-		bool ready = shell_watchdog_ready();
-
+		(void)k_sem_take(&started, delay);
 		k_mutex_lock(&lock, K_FOREVER);
-		if (feeding && ready) {
+		if (feeding) {
 			int ret = wdt_feed(wdt, 0);
 
 			if (ret == 0) {
 				feed_count++;
-				if (!confirmed && suniv_boot_confirm_boot() == 0) {
-					confirmed = true;
-				}
 			} else {
 				feeding = false;
 			}
 		}
+		delay = feeding ? K_MSEC(200) : K_FOREVER;
 		k_mutex_unlock(&lock);
-		k_msleep(200);
 	}
 }

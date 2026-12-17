@@ -8,8 +8,7 @@
  * The coprocessor (ESP32-C3 family) runs the esp-hosted-mcu firmware and is
  * attached over SPI1.  The upstream Zephyr drivers provide the transport
  * core and the Wi-Fi netif; the Zephyr Wi-Fi shell provides the `wifi`
- * commands.  This application only brings the interface up and keeps the
- * watchdog fed.
+ * commands.  This application only brings the interface up.
  */
 
 #include <errno.h>
@@ -18,8 +17,6 @@
 #include <zephyr/kernel.h>
 #include <zephyr/net/net_if.h>
 #include <zephyr/sys/printk.h>
-
-#include "app_watchdog.h"
 
 int main(void)
 {
@@ -46,9 +43,6 @@ int main(void)
 			}
 		}
 	}
-
-	/* Keep the main loop alive as the monitored watchdog context. */
-	app_watchdog_run();
 
 	return 0;
 }
