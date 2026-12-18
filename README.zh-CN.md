@@ -28,6 +28,7 @@ zephyr-suniv-examples/
 │   ├── pwm/                    # Evlers Reel 背光 PWM
 │   ├── watchdog/               # 手动测试 SoC 看门狗
 │   ├── display/                # RGB 显示 / DEBE / TCON
+│   ├── audio/                  # 内部 codec 旋律 + 麦克风回环驱动测试
 │   ├── usb_cdc_acm/            # USB OTG device CDC ACM 回环
 │   ├── usb_msc/                # USB OTG device MSC（RAM disk）
 │   ├── usb_hid/                # USB OTG device 自定义 HID 报告
@@ -35,8 +36,7 @@ zephyr-suniv-examples/
 └── applications/
     ├── minimal/                # 最小系统、console、shell、reboot
     ├── littlefs/               # SPI NOR 上的 LittleFS
-    ├── audio/                  # 内置旋律 + 麦克风到扬声器回环
-    ├── music/                  # /SD:、/USB: 或 /DDR: 上的 WAV 播放
+    ├── audio/                  # /SD:、/USB: 或 /DDR: 上的 WAV 播放
     ├── video/                  # VE JPEG/MJPEG 硬解到 DEFE 显示
     └── esp-hosted/             # ESP-Hosted-MCU Wi-Fi（SPI1）
 ```
@@ -69,13 +69,13 @@ python zephyr-suniv-examples/patches/apply.py zephyr status
 | `drivers/pwm` | suniv 两通道 PWM、Evlers Reel PE6 背光、安全关闭 |
 | `drivers/watchdog` | 通过 `wdt_test` 启动、喂狗、关闭并验证超时复位 |
 | `drivers/display` | DEBE/TCON0 RGB、P0397BR009（ST7701S）、VSYNC 双缓冲、彩条 |
+| `drivers/audio` | 内部 codec 内置旋律播放 DMA、麦克风到扬声器双向 DMA 回环驱动测试 |
 | `drivers/usb_cdc_acm` | USB device 模式、MUSB UDC/PHY、CDC ACM 回环、HS/FS |
 | `drivers/usb_msc` | USB device MSC、专用 4 MiB RAM disk、裸块 fill/CRC/verify |
 | `drivers/usb_hid` | USB device 自定义 HID、64 字节 input/output/feature 报告 |
 | `drivers/usb_host_msc` | USB Host 模式、只读 MSC (BOT/SCSI)、FAT16/FAT32 目录与文件 CRC |
 | `applications/minimal` | UART console、tick、INTC、MMU/cache、shell、reboot |
 | `applications/littlefs` | LittleFS 挂载、读写、持久化 |
-| `applications/audio` | 内置旋律播放 DMA、麦克风到扬声器双向 DMA 回环 |
-| `applications/music` | `/SD:`、`/USB:` 或 `/DDR:` 上的 WAV PCM16 播放、codec 音量控制 |
+| `applications/audio` | `/SD:`、`/USB:` 或 `/DDR:` 上的 WAV PCM16 播放、codec 音量控制 |
 | `applications/video` | Evlers Reel / MangoPi R3 / Lichee Nano 上的 VE 硬件 JPEG/MJPEG 解码、MB32 tiled NV12/NV16 经 DEFE 显示、单帧与连续播放、可选 FAT/SD/USB 文件播放 |
 | `applications/esp-hosted` | Evlers Reel / MangoPi R3 / Lichee Nano 的 esp-hosted-mcu Wi-Fi（SPI1，ESP32-C3/C6/C5）、板级接线、band/5 GHz（C5） |

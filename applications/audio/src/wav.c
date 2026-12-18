@@ -3,7 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * Minimal RIFF/WAVE PCM16 header parser for the music example.
+ * Minimal RIFF/WAVE PCM16 header parser for the audio example.
  */
 
 #include <errno.h>

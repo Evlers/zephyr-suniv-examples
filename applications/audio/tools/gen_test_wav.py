@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Evlers
 # SPDX-License-Identifier: Apache-2.0
-"""Generate small PCM16 WAV test signals for the music example."""
+"""Generate small PCM16 WAV test signals for the audio example."""
 
 import argparse
 import array

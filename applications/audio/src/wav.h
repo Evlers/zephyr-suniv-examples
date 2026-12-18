@@ -3,11 +3,11 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * Minimal RIFF/WAVE PCM16 header parser for the music example.
+ * Minimal RIFF/WAVE PCM16 header parser for the audio example.
  */
 
-#ifndef MUSIC_WAV_H_
-#define MUSIC_WAV_H_
+#ifndef AUDIO_WAV_H_
+#define AUDIO_WAV_H_
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -52,4 +52,4 @@ int wav_parse(struct fs_file_t *file, struct wav_info *info);
  */
 bool wav_rate_supported(uint32_t sample_rate);
 
-#endif /* MUSIC_WAV_H_ */
+#endif /* AUDIO_WAV_H_ */
