@@ -1,0 +1,270 @@
+# video
+
+Evlers Reel / MangoPi R3 / Lichee Nano 的 video engine（VE）JPEG/MJPEG 硬解
+示例：用硬件解码单帧 baseline JPEG 或连续 MJPEG 流，把 MB32 tiled NV12/NV16
+输出直接送给 DEFE 显示。内置多帧测试流不需要存储卡即可运行；可选配置还可以
+从 SD 卡（`/SD:`）或 USB OTG U 盘（`/USB:`）读取原始 MJPEG 文件。
+
+JPEG 单帧直显、写回和 MJPEG 播放均将 `frame.color_range` 设置为
+`SUNIV_DISPLAY_RANGE_FULL`，保留 JPEG 的 0 至 255 亮度范围。使用同一显示
+接口接入限幅视频时可指定 `SUNIV_DISPLAY_RANGE_LIMITED`，也是零初始化默认值。
+
+## 目录
+
+```text
+applications/video/
+├── CMakeLists.txt
+├── Kconfig
+├── prj.conf                  # 默认启用 VE、显示和 Shell
+├── fat_sd.conf               # 可选：/SD: FAT 文件播放
+├── usb_host.conf             # 可选：/USB: USB host 文件播放
+├── boards/                   # 板级 overlay/conf（面板、VE 使能、USB host）
+├── src/
+│   ├── main.c                # 初始化播放线程和 USB Host，打印命令提示
+│   ├── common/               # 设备、缩放矩形、名称、计时、校验等公共辅助
+│   ├── ve/                   # `ve` 诊断命令与 USB host / OTG boost 初始化
+│   ├── jpeg/                 # `ve_jpeg` 单帧解码与 DEFE 写回测试
+│   └── mjpeg/                # `ve_mjpeg` 连续播放
+│       ├── mjpeg_player.c    # 播放 worker、帧解码与双缓冲显示
+│       ├── mjpeg_reader.c    # 内置流/文件读取与 FAT 挂载
+│       ├── mjpeg_prefetch.c  # 文件预读
+│       ├── mjpeg_cmds.c      # shell 命令与统计输出
+│       ├── mjpeg_types.h     # 任务与统计类型
+│       └── mjpeg_player.h    # 播放器 API
+└── tools/
+    └── gen_ve_assets.py      # 生成内置 JPEG/MJPEG 测试素材
+```
+
+## 构建
+
+支持以下板卡，`boards/` 下的配置由 Zephyr 按板卡自动应用：
+
+| 板卡 | 面板 | 板级覆盖 |
+| --- | --- | --- |
+| `evlers_reel/f1c100s` | 480x800 RGB565 | `boards/evlers_reel_f1c100s.conf` 打开 P0397BR009 面板初始化（板级 DT 已使能 VE/display） |
+| `mangopi_r3/f1c200s` | 480x272 RGB565 | `boards/mangopi_r3_f1c200s.overlay` 使能 VE/display、提供时序和 DDMA 4；`.conf` 关闭无消费者的 PWM（背光常亮） |
+| `lichee_nano/f1c100s` | 480x272 RGB666，RGB888 framebuffer | `boards/lichee_nano_f1c100s.overlay` 使能 VE/display、提供 RGB666 时序/格式和 DDMA 4；`.conf` 关闭 PWM |
+
+构建使用 Zephyr 的 Python 环境；如果尚未安装 Pillow，先执行
+`python3 -m pip install Pillow`。首次构建、生成脚本更新或生成文件缺失时，
+CMake 会调用 `tools/gen_ve_assets.py` 生成 5 张 JPEG 和 4 组 MJPEG 流；
+生成的 `jpeg_images.c/.h` 和 `mjpeg_streams.c/.h` 位于构建目录
+`generated/ve/`，随固件一起编译。
+
+默认镜像（内置测试流）：
+
+```sh
+# Evlers Reel
+west build -p always -b evlers_reel/f1c100s \
+    -d build/video \
+    zephyr-suniv-examples/applications/video
+
+# MangoPi R3
+west build -p always -b mangopi_r3/f1c200s \
+    -d build/video-r3 \
+    zephyr-suniv-examples/applications/video
+
+# Lichee Nano
+west build -p always -b lichee_nano/f1c100s \
+    -d build/video-nano \
+    zephyr-suniv-examples/applications/video
+```
+
+SD 卡文件播放（`fat_sd.conf`，三块板均可选；R3/Nano 板级已启用 SDC0）：
+
+```sh
+# Evlers Reel（R3/Nano 替换 -b 和 -d）
+west build -p always -b evlers_reel/f1c100s \
+    -d build/video-sd \
+    zephyr-suniv-examples/applications/video \
+    -- -DEXTRA_CONF_FILE=fat_sd.conf
+```
+
+`fat_sd.conf` 打开 `FILE_SYSTEM`、`FAT_FILESYSTEM_ELM`、`SDHC`/
+`SDMMC_STACK`/`DISK_DRIVER_SDMMC` 和 `DISK_ACCESS`，首次文件播放时把
+SDMMC 卡以 `FS_MOUNT_FLAG_NO_FORMAT` 挂载到 `/SD:`；只读访问文件，不格式化，
+没有卡时内置流仍可用。
+
+USB OTG 主机 U 盘（`usb_host.conf` + 板级 overlay）：
+
+```sh
+# Evlers Reel
+west build -p always -b evlers_reel/f1c100s \
+    -d build/video-usb \
+    zephyr-suniv-examples/applications/video -- \
+    -DEXTRA_CONF_FILE=usb_host.conf \
+    -DEXTRA_DTC_OVERLAY_FILE=boards/evlers_reel_usb_host.overlay
+
+# MangoPi R3
+west build -p always -b mangopi_r3/f1c200s \
+    -d build/video-r3-usb \
+    zephyr-suniv-examples/applications/video -- \
+    -DEXTRA_CONF_FILE=usb_host.conf \
+    -DEXTRA_DTC_OVERLAY_FILE=boards/mangopi_r3_usb_host.overlay
+```
+
+`usb_host.conf` 打开 USB host（MUSB 主机控制器 + `USBH_MSC_CLASS`）、只读
+MSC 磁盘驱动（`USBH_MSC_DISK`，磁盘名 `USB`），FAT 卷挂载点为 `/USB:`。
+Reel 通过 BQ24259 OTG 升压提供 VBUS，必须电池供电且 Type-C 口不能有外部
+VBUS（不要同时用该口接电脑），U 盘走 OTG 转接头、串口走独立的 CH343。
+R3 的 J2 VBUS 直连 VCCIN、没有 ID 检测和升压，U 盘接 J2 时需由 J3 console
+USB 或独立 5 V 供电（见 `drivers/usb_host_msc/README.md`）。支持 512 字节
+逻辑扇区的 FAT16/FAT32/exFAT；播放结束或打开失败时卸载 `/USB:`，播放中
+拔盘会终止读取，换盘后重新执行文件命令即可重新挂载。MSC 使用
+READ CAPACITY(10) 和 READ(10)，不支持需要 64 位块地址的磁盘。Nano 使用
+内置流或 SD 卡文件构建。
+
+## 用 ffmpeg 制作和打包播放文件
+
+`ve_mjpeg file` 只接受**原始 MJPEG 基本流**（连续拼接的 baseline JPEG 帧），
+不解析 AVI/MP4 等容器，也没有音频播放。用 ffmpeg 转码并通过 `-f mjpeg`
+打包为 `.mjpg` 文件：
+
+```sh
+# R3 / Nano 面板为 480x272；Evlers Reel 改为 W=480 H=800
+W=480; H=272
+ffmpeg -i input.mp4 -an \
+    -vf "fps=25,scale=${W}:${H}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black" \
+    -c:v mjpeg -pix_fmt yuvj420p -q:v 4 -huffman default -f mjpeg clip.mjpg
+```
+
+- `-f mjpeg` 输出原始拼接帧流，文件名用 `.mjpg`；不要用 `-c copy` 从 MP4/AVI
+  直接复制，硬件不解析容器。`-an` 去掉音频。
+- `-vf` 按面板宽高缩放并补黑边；需要裁切填满屏幕时改用
+  `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`。
+  宽高使用偶数；建议输出不超过面板分辨率（R3/Nano 480x272，Reel 480x800），
+  源帧也不要超过 2048x2048 和输出缓冲上限。
+- `-pix_fmt yuvj420p` 是 4:2:0 baseline；`yuvj422p`/`yuvj444p` 对应 4:2:2/4:4:4
+  （带宽更大）。`-q:v` 为 2（最好）到 31（最差），建议 4–8；每帧压缩后须小于
+  256 KiB，超出时降低分辨率或增大 `-q:v`。`-huffman default` 使用标准
+  Huffman 表。
+- 打包到存储：把 `clip.mjpg` 复制到 FAT16/FAT32 SD 卡根目录或子目录（R3/
+  Nano，`/SD:`）或 FAT16/FAT32/exFAT U 盘（Reel/R3，`/USB:`），例如：
+
+```sh
+cp clip.mjpg /media/$USER/SDCARD/clip.mjpg
+sync
+```
+
+  板端执行 `ve_mjpeg file /SD:/clip.mjpg loops 1`（或 `/USB:/clip.mjpg`）；
+  多个片段作为多个独立 `.mjpg` 文件分别播放即可，无需再封装为容器。
+
+## 命令
+
+`ve info` 和 `ve reset` 由本示例注册；启用 VE 驱动的其他应用可直接调用
+`suniv_ve_get_info()` 和 `suniv_ve_reset()`。
+
+```text
+ve info                              # 驱动状态：版本/PLL_VE/SRAM C1/中断计数
+ve reset                             # 复位 VE 并重读版本（与解码互斥，播放器会在帧间复位）
+ve usb                               # USB host 与 MSC 状态（usb_host.conf 构建）
+ve_jpeg list                         # 列出内置单帧测试图
+ve_jpeg decode <index> [layer N]     # 解码并显示单帧（默认 LAYER0）
+ve_jpeg wb <index> [dst_w dst_h]     # 解码后经 DEFE 写回 ARGB8888 并自检
+ve_mjpeg list                        # 列出内置 MJPEG 流及预计帧数/坏帧数
+ve_mjpeg play <index|name> [layer N] [fps N] [loops N]
+ve_mjpeg file <path> [layer N] [fps N] [loops N]
+ve_mjpeg stop                        # 请求停止，立即返回
+ve_mjpeg status                      # 状态、帧计数、错误计数、最近帧、实际速率
+ve_mjpeg bench [blocks] [iters]       # 仅 USB Host，空闲时顺序读取 U 盘测速
+```
+
+`play`/`file` 参数（按 `键 值` 顺序，可省略）：
+
+- `layer`：0..3，默认 0（替换 LAYER0 扫描源；1..3 为叠加层）；
+- `fps`：0..120，默认 15；`0` 表示不节流，按显示同步速度尽快播放；
+- `loops`：0..100000，默认 0（持续循环，直到 `stop` 或出错退出）；`1` 为播放一遍；
+- `ve_mjpeg stop` 只置停止请求，当前解码/显示操作完成后 worker 才回到 idle，
+  可用 `ve_mjpeg status` 查看 `state=stopping`/`idle`；
+- MJPEG 播放期间执行 `ve_jpeg decode` 或 `ve_jpeg wb` 会返回 `-EBUSY`，
+  需先 `stop` 并等待 `idle`。
+
+无存储卡自测示例：
+
+```text
+ve_mjpeg list
+ve_mjpeg play anim420 loops 3
+ve_mjpeg status
+ve_mjpeg play nodht loops 2
+ve_mjpeg play recover loops 2
+ve_mjpeg play mixed loops 2
+ve_mjpeg stop
+```
+
+`anim420` 6 帧全部正常；`nodht` 缺少 DHT 时使用默认 Huffman 表；`recover`
+通过 resync 跳过截断帧和损坏标记帧；`mixed` 的帧包含 4:2:0、4:2:2、4:4:4
+混排，显示布局在 NV12-tiled/NV16-tiled 间切换。文件播放使用
+`ve_mjpeg file /SD:/clip.mjpg loops 1` 或 `ve_mjpeg file /USB:/clip.mjpg loops 1`。
+
+## 内置测试图（单帧）
+
+| index | 名称 | 尺寸 | 采样 | 文件大小 |
+| --- | --- | --- | --- | --- |
+| 0 | bars_480x800_420 | 480x800 | 4:2:0 | 71988 B |
+| 1 | bars_320x240_420 | 320x240 | 4:2:0 | 15040 B |
+| 2 | bars_200x100_420 | 200x100 | 4:2:0 | 5672 B |
+| 3 | bars_160x120_422 | 160x120 | 4:2:2 | 6922 B |
+| 4 | bars_160x120_444 | 160x120 | 4:4:4 | 7897 B |
+
+图案为 8 条彩条、1 像素白边和 32 像素白网格。`ve_jpeg decode` 保持上一帧显示，
+在空闲缓冲上解码，完成后经 `suniv_display_present_scaled()` 显示，并打印输出
+布局及亮度/色度平面的 CRC-32 校验值；单帧命令解码前清零空闲缓冲（MJPEG 播放
+不清零）。
+
+`ve_jpeg wb` 解码后停止显示流，调用 `suniv_display_writeback_scaled()` 让 DEFE
+缩放/CSC 写回 ARGB8888 缓冲（不经过 DEBE 合成，也不依赖面板显示）。目标区按
+32 字节对齐并带前后哨兵，越界返回 `-EOVERFLOW`；写回成功后打印耗时、CRC-32
+校验值和 8 个彩条取样点颜色，颜色不符时打印 `colors=MISMATCH` 并返回
+`-EILSEQ`。省略 `dst_w dst_h` 时按源尺寸 1:1 写回，指定时验证缩放（最大
+1280x1280）；`retval` 可查询上一条命令返回值。
+
+## 内置 MJPEG 流
+
+| 名称 | 字节数 | 帧数 | 注入坏帧 | 内容 |
+| --- | --- | --- | --- | --- |
+| `anim420` | 26029 | 6 | 0 | 160x120 4:2:0 动画（移动方块、进度条、彩条相位、帧指示块） |
+| `nodht` | 15026 | 4 | 0 | 160x120 4:2:0，去掉所有 DHT 段，验证默认 Huffman 表 |
+| `recover` | 24407 | 4 | 2 | 前后垃圾字节、正常帧、截断帧、损坏标记帧、正常帧（含 4:2:2） |
+| `mixed` | 23121 | 5 | 0 | 160x120 的 4:2:0 / 4:2:2 / 4:4:4 单帧混排 |
+
+## 说明与限制
+
+- **封装**：原始 MJPEG 基本流（连续拼接的 baseline JPEG 帧，每帧 `SOI..EOI`），
+  对应常见 `.mjpg`/`.mjpeg` 文件；不解析 AVI/RIFF、MP4/MOV 或带音频容器。
+- **JPEG**：基线 DCT（SOF0）、8 位精度、3 分量、4:2:0 / 4:2:2 / 4:4:4、单个
+  三分量交错扫描；Cb 和 Cr 共用一套量化表和 DC、AC Huffman 表。缺失 DHT 时用
+  JPEG Annex K 默认表补齐。渐进式、算术编码、非交错扫描、4:2:2T、缺少 DQT、
+  零量化系数、空扫描或缺失 EOI 的帧会被拒绝。
+- **尺寸与缓冲**：驱动单帧上限 2048x2048；应用使用两块输出缓冲，尺寸取面板与
+  最大内置单帧测试图（480x800）的较大者（最大各 768,000 字节），更大帧返回
+  `-ENOSPC`。压缩帧最大 256 KiB，超过按 `TOO_LARGE` 丢弃并重同步。另有
+  256 KiB 帧读取缓冲和覆盖同一最大尺寸的 ARGB8888 写回缓冲（约 1.46 MiB）；
+  启用文件系统时预读另占 4 个 16 KiB 数据块和 4 KiB 线程栈。
+- **显示**：帧间不调用 `scaled_stop()`/`display_blanking_off()` 重来，切换
+  显示缓冲时等待 VSYNC 装载完成，避免每帧黑闪；正常结束或 `stop` 后保持最后
+  显示帧和 DEFE 流，下一次播放或单帧显示自动选另一块缓冲接续。相同图层、源
+  布局、色彩范围和目标矩形的连续帧只更新 DEFE 地址并等待新的消隐。
+- **恢复与错误**：帧扫描器支持分块输入、EOF、坏帧后重同步，跳过 APPn/EXIF
+  缩略图中的 SOI/EOI 以及熵数据中的 FF00/RSTn/填充 FF。帧格式错误、缓冲不足
+  及可恢复码流错误会跳过当前帧；超时、复位失败、缓存同步失败、显示或文件
+  读写错误会终止当前任务。即使 `loops 0`，若 EOF 时本轮没有成功显示任何帧，
+  播放器也会退出并保留错误码（无具体错误时报告 `-ENODATA`）。
+- **驱动接口**：`suniv_ve_jpeg_decode()` 解码一帧 baseline JPEG；输入/输出
+  区域不能重叠，源缓冲需 16 字节对齐，MB32 输出需 1024 字节对齐，解码前后
+  负责缓存维护，缓存同步失败返回 `-EFAULT`。VE 初始化或复位读到版本
+  `0x0000`/`0xffff` 视为失败；解码错误或超时触发硬件复位，复位失败后解码
+  和查询返回 `-ENODEV`，直到 `ve reset` 成功。`suniv_ve_mjpeg_scan_frame()`
+  是与硬件无关的流式扫描器，供驱动、示例和 host 测试共用。
+- **状态与测速**：`ve_mjpeg status` 报告解码/显示帧数、解码错误、截断/畸形/
+  超长帧、resync、跳过字节、显示/IO 错误、循环数、最近帧几何/布局/解码时间
+  和 `fps_x10`。`avg_read_us`/`avg_scan_us` 按调用统计，`avg_decode_call_us`
+  按全部解码调用（含失败帧）统计，`avg_decode_us`/`avg_present_us` 按成功帧
+  统计；累计字节和微秒使用 64 位计数，各项不可直接相加估算帧率。
+  `ve usb` 分别报告控制器就绪状态（`host=`）与 host 协议栈启动结果
+  （`usb-stack=` 及错误码）。`ve_mjpeg bench` 在 U 盘中部顺序读取指定块数
+  （1–64）和次数（1–1000），绕过 FAT，仅空闲时可用，介质被移除或更换时终止。
+- **存储**：文件播放需要 `fat_sd.conf`（`/SD:`）或 `usb_host.conf`（`/USB:`）
+  构建；无介质或挂载失败时错误记录在 `ve_mjpeg status`，不影响内置流。挂载
+  失败会回滚本次 FatFs 注册和磁盘引用；打开失败、正常结束、`stop` 或读写错误
+  都先停止预读、关闭句柄再释放挂载，卸载失败会在下次播放前重试。帧率受存储
+  吞吐、解码和屏幕刷新率限制，`fps 0` 不额外休眠。

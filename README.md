@@ -41,6 +41,7 @@ zephyr-suniv-examples/
     ├── littlefs/               # LittleFS on SPI NOR
     ├── audio/                  # built-in melody + MIC->speaker loopback
     ├── music/                  # WAV playback over /SD:, /USB: or /DDR:
+    ├── video/                  # VE JPEG/MJPEG decode through DEFE
     └── esp-hosted/             # ESP-Hosted-MCU Wi-Fi over SPI1
 ```
 
@@ -82,4 +83,5 @@ status.
 | `applications/littlefs` | LittleFS mount, read/write, persistence |
 | `applications/audio` | built-in melody playback DMA and MIC->speaker bidirectional DMA loopback |
 | `applications/music` | WAV PCM16 playback over `/SD:`, `/USB:` or `/DDR:`, codec volume control |
+| `applications/video` | VE JPEG/MJPEG hardware decode to MB32 tiled NV12/NV16 through DEFE on Evlers Reel / MangoPi R3 / Lichee Nano, single-frame and streaming playback, optional FAT/SD/USB file playback |
 | `applications/esp-hosted` | ESP-Hosted-MCU Wi-Fi over SPI1 on Evlers Reel / MangoPi R3 / Lichee Nano (ESP32-C3/C6/C5), board wiring, band/5 GHz (C5) |

@@ -37,6 +37,7 @@ zephyr-suniv-examples/
     ├── littlefs/               # SPI NOR 上的 LittleFS
     ├── audio/                  # 内置旋律 + 麦克风到扬声器回环
     ├── music/                  # /SD:、/USB: 或 /DDR: 上的 WAV 播放
+    ├── video/                  # VE JPEG/MJPEG 硬解到 DEFE 显示
     └── esp-hosted/             # ESP-Hosted-MCU Wi-Fi（SPI1）
 ```
 
@@ -76,4 +77,5 @@ python zephyr-suniv-examples/patches/apply.py zephyr status
 | `applications/littlefs` | LittleFS 挂载、读写、持久化 |
 | `applications/audio` | 内置旋律播放 DMA、麦克风到扬声器双向 DMA 回环 |
 | `applications/music` | `/SD:`、`/USB:` 或 `/DDR:` 上的 WAV PCM16 播放、codec 音量控制 |
+| `applications/video` | Evlers Reel / MangoPi R3 / Lichee Nano 上的 VE 硬件 JPEG/MJPEG 解码、MB32 tiled NV12/NV16 经 DEFE 显示、单帧与连续播放、可选 FAT/SD/USB 文件播放 |
 | `applications/esp-hosted` | Evlers Reel / MangoPi R3 / Lichee Nano 的 esp-hosted-mcu Wi-Fi（SPI1，ESP32-C3/C6/C5）、板级接线、band/5 GHz（C5） |

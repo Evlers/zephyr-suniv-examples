@@ -1,0 +1,48 @@
+/*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Lichee Nano video playback: enable the VE and the 480x272 RGB666 panel.
+ *
+ * The board devicetree only describes the LCD connector pin groups
+ * (lcd_rgb666_pins / lcd_rgb888_pins); the panel timing and bus formats
+ * live here so the board stays panel-agnostic.
+ *
+ * The framebuffer is RGB888 (3 bytes per pixel) and TCON dithers 8->6 to
+ * the 18-bit RGB666 panel.  VE output is sent directly to DEFE/DEBE, so the
+ * framebuffer format only affects the display driver's own framebuffer.
+ */
+
+/ {
+	chosen {
+		zephyr,display = &display;
+	};
+};
+
+&ve {
+	status = "okay";
+};
+
+&display {
+	status = "okay";
+	pinctrl-0 = <&lcd_rgb666_pins>;
+	pinctrl-names = "default";
+	width = <480>;
+	height = <272>;
+	pixel-clock = <9000000>;
+	hsync-pulse-width = <41>;
+	hsync-back-porch = <2>;
+	hsync-front-porch = <2>;
+	vsync-pulse-width = <10>;
+	vsync-back-porch = <2>;
+	vsync-front-porch = <2>;
+	hsync-active-low;
+	vsync-active-low;
+	de-active-high;
+	pixelclk-active-falling;
+	panel-format = "rgb666";
+	framebuffer-format = "rgb888";
+	dmas = <&dma 4>;
+	dma-names = "copy";
+};
