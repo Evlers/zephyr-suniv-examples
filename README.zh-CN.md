@@ -35,7 +35,8 @@ zephyr-suniv-examples/
 └── applications/
     ├── minimal/                # 最小系统、console、shell、reboot
     ├── littlefs/               # SPI NOR 上的 LittleFS
-    ├── audio/                  # 音乐播放 + 麦克风到扬声器回环
+    ├── audio/                  # 内置旋律 + 麦克风到扬声器回环
+    ├── music/                  # /SD:、/USB: 或 /DDR: 上的 WAV 播放
     └── esp-hosted/             # ESP-Hosted-MCU Wi-Fi（SPI1）
 ```
 
@@ -73,5 +74,6 @@ python zephyr-suniv-examples/patches/apply.py zephyr status
 | `drivers/usb_host_msc` | USB Host 模式、只读 MSC (BOT/SCSI)、FAT16/FAT32 目录与文件 CRC |
 | `applications/minimal` | UART console、tick、INTC、MMU/cache、shell、reboot |
 | `applications/littlefs` | LittleFS 挂载、读写、持久化 |
-| `applications/audio` | 音乐播放 DMA、麦克风到扬声器双向 DMA 回环 |
+| `applications/audio` | 内置旋律播放 DMA、麦克风到扬声器双向 DMA 回环 |
+| `applications/music` | `/SD:`、`/USB:` 或 `/DDR:` 上的 WAV PCM16 播放、codec 音量控制 |
 | `applications/esp-hosted` | Evlers Reel / MangoPi R3 / Lichee Nano 的 esp-hosted-mcu Wi-Fi（SPI1，ESP32-C3/C6/C5）、板级接线、band/5 GHz（C5） |

@@ -1,0 +1,14 @@
+/*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Enable the internal suniv audio codec on MangoPi R3.  The board's analog
+ * outputs (OUT-/OUT+, HPCOM) are on the 18-pin P1 header and the on-board
+ * PAM8403 speaker amplifier needs no enable GPIO, so no amp-gpios property
+ * is set.
+ */
+
+&codec {
+	status = "okay";
+};

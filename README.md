@@ -39,7 +39,8 @@ zephyr-suniv-examples/
 └── applications/
     ├── minimal/                # minimal console, shell, reboot
     ├── littlefs/               # LittleFS on SPI NOR
-    ├── audio/                  # music playback + MIC->speaker loopback
+    ├── audio/                  # built-in melody + MIC->speaker loopback
+    ├── music/                  # WAV playback over /SD:, /USB: or /DDR:
     └── esp-hosted/             # ESP-Hosted-MCU Wi-Fi over SPI1
 ```
 
@@ -79,5 +80,6 @@ status.
 | `drivers/usb_host_msc` | USB host mode, read-only MSC (BOT/SCSI), FAT16/FAT32 list and file CRC |
 | `applications/minimal` | UART console, tick, INTC, MMU/cache, shell, reboot |
 | `applications/littlefs` | LittleFS mount, read/write, persistence |
-| `applications/audio` | music playback DMA and MIC->speaker bidirectional DMA loopback |
+| `applications/audio` | built-in melody playback DMA and MIC->speaker bidirectional DMA loopback |
+| `applications/music` | WAV PCM16 playback over `/SD:`, `/USB:` or `/DDR:`, codec volume control |
 | `applications/esp-hosted` | ESP-Hosted-MCU Wi-Fi over SPI1 on Evlers Reel / MangoPi R3 / Lichee Nano (ESP32-C3/C6/C5), board wiring, band/5 GHz (C5) |

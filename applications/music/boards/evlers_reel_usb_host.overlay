@@ -1,0 +1,18 @@
+/*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Enable the MUSB controller and PHY in host mode for USB OTG playback.
+ * The controller cannot switch roles at runtime; this example does not use
+ * device mode.  Reel supplies VBUS through the BQ24259 OTG boost, so the
+ * board must run from battery with no external VBUS on the Type-C port.
+ */
+
+&usb_phy {
+	status = "okay";
+};
+
+zephyr_uhc0: &usb_otg {
+	status = "okay";
+};
