@@ -19,7 +19,8 @@ inside this repository.
 
 ```text
 zephyr-suniv-examples/
-├── common/                     # shared display write-back guard
+├── common/                     # shared display write-back guard and video helpers
+│   └── video/                  # MP4 reader, video file source and USB helpers
 ├── patches/                    # Zephyr patch series used by the examples
 ├── drivers/
 │   ├── spi_nor/                # SPI NOR + flash/spi_id
@@ -33,6 +34,7 @@ zephyr-suniv-examples/
 │   ├── watchdog/               # manual SoC watchdog test
 │   ├── display/                # RGB display / DEBE / TCON
 │   ├── audio/                  # internal codec melody + MIC loopback test
+│   ├── video/                  # VE driver tests for JPEG, MJPEG and MP4/AVC
 │   ├── usb_cdc_acm/            # USB OTG device CDC ACM loopback
 │   ├── usb_msc/                # USB OTG device MSC over a RAM disk
 │   ├── usb_hid/                # USB OTG device vendor-defined HID
@@ -41,7 +43,7 @@ zephyr-suniv-examples/
     ├── minimal/                # minimal console, shell, reboot
     ├── littlefs/               # LittleFS on SPI NOR
     ├── audio/                  # WAV playback over /SD:, /USB: or /DDR:
-    ├── video/                  # VE JPEG/MJPEG decode through DEFE
+    ├── video_player/           # MP4/AVC playback with Zephyr Video M2M and minimp4, pause, resume and seek
     └── esp-hosted/             # ESP-Hosted-MCU Wi-Fi over SPI1
 ```
 
@@ -76,6 +78,7 @@ status.
 | `drivers/watchdog` | Start, feed, disable and verify timeout reset with `wdt_test` |
 | `drivers/display` | DEBE/TCON0 RGB, P0397BR009 (ST7701S), VSYNC double buffer, colour bars |
 | `drivers/audio` | internal audio codec melody playback DMA and MIC->speaker bidirectional DMA loopback test |
+| `drivers/video` | VE JPEG/MJPEG and MP4/AVC driver tests with DEFE display on Evlers Reel / MangoPi R3 / Lichee Nano, optional FAT/SD/USB playback |
 | `drivers/usb_cdc_acm` | USB device mode, MUSB UDC/PHY, CDC ACM echo, HS and FS |
 | `drivers/usb_msc` | USB device MSC over a dedicated 4 MiB RAM disk, raw block fill/CRC/verify |
 | `drivers/usb_hid` | USB device vendor-defined HID, 64-byte input/output/feature reports |
@@ -83,5 +86,5 @@ status.
 | `applications/minimal` | UART console, tick, INTC, MMU/cache, shell, reboot |
 | `applications/littlefs` | LittleFS mount, read/write, persistence |
 | `applications/audio` | WAV PCM16 playback over `/SD:`, `/USB:` or `/DDR:`, codec volume control |
-| `applications/video` | VE JPEG/MJPEG hardware decode to MB32 tiled NV12/NV16 through DEFE on Evlers Reel / MangoPi R3 / Lichee Nano, single-frame and streaming playback, optional FAT/SD/USB file playback |
+| [`applications/video_player`](applications/video_player/README.md) | MP4/AVC playback with Zephyr Video M2M and minimp4, pause, resume and seek |
 | `applications/esp-hosted` | ESP-Hosted-MCU Wi-Fi over SPI1 on Evlers Reel / MangoPi R3 / Lichee Nano (ESP32-C3/C6/C5), board wiring, band/5 GHz (C5) |

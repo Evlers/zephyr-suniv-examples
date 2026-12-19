@@ -15,7 +15,8 @@ Allwinner suniv 系列（F1C100s / F1C200s）的驱动示例和应用示例。
 
 ```text
 zephyr-suniv-examples/
-├── common/                     # 显示写回哨兵
+├── common/                     # 显示写回哨兵和视频公共辅助
+│   └── video/                  # MP4 读取、视频文件源和 USB 辅助
 ├── patches/                    # 示例使用的 Zephyr 补丁系列
 ├── drivers/
 │   ├── spi_nor/                # SPI NOR + flash/spi_id
@@ -29,6 +30,7 @@ zephyr-suniv-examples/
 │   ├── watchdog/               # 手动测试 SoC 看门狗
 │   ├── display/                # RGB 显示 / DEBE / TCON
 │   ├── audio/                  # 内部 codec 旋律 + 麦克风回环驱动测试
+│   ├── video/                  # VE 驱动测试，支持 JPEG、MJPEG 和 MP4/AVC
 │   ├── usb_cdc_acm/            # USB OTG device CDC ACM 回环
 │   ├── usb_msc/                # USB OTG device MSC（RAM disk）
 │   ├── usb_hid/                # USB OTG device 自定义 HID 报告
@@ -37,7 +39,7 @@ zephyr-suniv-examples/
     ├── minimal/                # 最小系统、console、shell、reboot
     ├── littlefs/               # SPI NOR 上的 LittleFS
     ├── audio/                  # /SD:、/USB: 或 /DDR: 上的 WAV 播放
-    ├── video/                  # VE JPEG/MJPEG 硬解到 DEFE 显示
+    ├── video_player/           # 基于 Zephyr Video M2M 和 minimp4 的 MP4/AVC 播放器，支持暂停、恢复和定位
     └── esp-hosted/             # ESP-Hosted-MCU Wi-Fi（SPI1）
 ```
 
@@ -70,6 +72,7 @@ python zephyr-suniv-examples/patches/apply.py zephyr status
 | `drivers/watchdog` | 通过 `wdt_test` 启动、喂狗、关闭并验证超时复位 |
 | `drivers/display` | DEBE/TCON0 RGB、P0397BR009（ST7701S）、VSYNC 双缓冲、彩条 |
 | `drivers/audio` | 内部 codec 内置旋律播放 DMA、麦克风到扬声器双向 DMA 回环驱动测试 |
+| `drivers/video` | Evlers Reel / MangoPi R3 / Lichee Nano 上的 VE JPEG/MJPEG 与 MP4/AVC 驱动测试、DEFE 显示及可选 FAT/SD/USB 文件播放 |
 | `drivers/usb_cdc_acm` | USB device 模式、MUSB UDC/PHY、CDC ACM 回环、HS/FS |
 | `drivers/usb_msc` | USB device MSC、专用 4 MiB RAM disk、裸块 fill/CRC/verify |
 | `drivers/usb_hid` | USB device 自定义 HID、64 字节 input/output/feature 报告 |
@@ -77,5 +80,5 @@ python zephyr-suniv-examples/patches/apply.py zephyr status
 | `applications/minimal` | UART console、tick、INTC、MMU/cache、shell、reboot |
 | `applications/littlefs` | LittleFS 挂载、读写、持久化 |
 | `applications/audio` | `/SD:`、`/USB:` 或 `/DDR:` 上的 WAV PCM16 播放、codec 音量控制 |
-| `applications/video` | Evlers Reel / MangoPi R3 / Lichee Nano 上的 VE 硬件 JPEG/MJPEG 解码、MB32 tiled NV12/NV16 经 DEFE 显示、单帧与连续播放、可选 FAT/SD/USB 文件播放 |
+| [`applications/video_player`](applications/video_player/README.md) | 基于 Zephyr Video M2M 和 minimp4 的 MP4/AVC 播放器，支持暂停、恢复和定位 |
 | `applications/esp-hosted` | Evlers Reel / MangoPi R3 / Lichee Nano 的 esp-hosted-mcu Wi-Fi（SPI1，ESP32-C3/C6/C5）、板级接线、band/5 GHz（C5） |
