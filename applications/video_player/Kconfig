@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: Apache-2.0
+
+rsource "../../drivers/Kconfig"
+
+config VIDEO_MP4_SAMPLE_KIB
+	int "Maximum encoded video sample size (KiB)"
+	range 16 2048
+	default 256
+	help
+	  Each of the three prefetch slots reserves this size, including
+	  any space needed to expand NAL length fields to four bytes.
+
+config VIDEO_PLAYER_WRITEBACK
+	bool "Allow write-back when downscaling large frames"
+	default y
+	help
+	  Reserve two panel-sized XRGB buffers and use them when the source
+	  has at least seven times the fitted pixel count with a pipeline,
+	  or eight times with synchronous presentation.
+	  Disable to always use the decoded surfaces directly.
+
+config VIDEO_PLAYER_PIPELINE
+	bool "Overlap decoding and write-back presentation"
+	depends on VIDEO_PLAYER_WRITEBACK
+	default y
+	help
+	  Present a converted frame in a separate thread while the playback
+	  worker decodes the next picture. Direct scanout stays synchronous
+	  until the display releases the previous decoder surface.

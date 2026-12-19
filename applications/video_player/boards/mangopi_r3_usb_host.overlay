@@ -1,0 +1,22 @@
+/*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Enable the MUSB controller and PHY in host mode for USB OTG playback on
+ * MangoPi R3.  The controller cannot switch roles at runtime; this example
+ * does not use device mode.
+ *
+ * R3 wires J2 VBUS directly to VCCIN and leaves the ID pin unconnected, so
+ * the PHY forces the A-device role and there is no OTG boost regulator.
+ * Power the board from J3 console USB or a separate 5 V supply while a U
+ * disk is attached (see drivers/usb_host_msc/README.md).
+ */
+
+&usb_phy {
+	status = "okay";
+};
+
+zephyr_uhc0: &usb_otg {
+	status = "okay";
+};

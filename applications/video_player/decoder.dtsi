@@ -1,0 +1,15 @@
+/*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Expose a Zephyr memory-to-memory endpoint for the on-chip decoder.
+ */
+
+/ {
+	ve_video: video-codec {
+		compatible = "allwinner,suniv-ve-video";
+		suniv,ve = <&ve>;
+		status = "okay";
+	};
+};
