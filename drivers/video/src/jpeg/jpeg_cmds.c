@@ -86,7 +86,7 @@ static int cmd_decode(const struct shell *sh, size_t argc, char **argv)
 
 	jpeg_out = mjpeg_player_acquire_output(&capacity);
 	if (jpeg_out == NULL) {
-		shell_error(sh, "MJPEG playback is active; run 've_mjpeg stop' first");
+		shell_error(sh, "Video output busy, stop playback first");
 		return -EBUSY;
 	}
 	img = &jpeg_test_images[index];

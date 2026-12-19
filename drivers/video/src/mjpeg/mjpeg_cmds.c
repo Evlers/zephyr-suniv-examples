@@ -49,7 +49,7 @@ static int mjpeg_start_job(const struct shell *sh, const struct mjpeg_job *job)
 
 	ret = mjpeg_player_start(job);
 	if (ret == -EBUSY) {
-		shell_error(sh, "MJPEG playback already active; stop it first");
+		shell_error(sh, "Video output busy, stop playback first");
 	}
 	return ret;
 }

@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Keep the shared shell priority settings.
+rsource "../Kconfig"
+
+config VIDEO_MP4_PLAYER
+	bool "Play AVC video from classic MP4 files"
+	depends on FILE_SYSTEM && VIDEO_SUNIV
+	select VIDEO_SUNIV_H264
+	select MP4_DEMUX
+	help
+	  Include the ve_mp4 shell commands and statically reserved decoder
+	  and display buffers. Audio tracks are not played.
+
+if VIDEO_MP4_PLAYER
+
+config VIDEO_MP4_ARENA_MIB
+	int "Shared AVC decoder and write-back workspace (MiB)"
+	range 1 32
+	default 13
+
+config VIDEO_MP4_WRITEBACK
+	bool "Force independent XRGB buffers for timed playback"
+	help
+	  Always scale and convert each frame into an application-owned XRGB
+	  buffer before presentation. The bench and wb commands always select
+	  their respective paths.
+
+config VIDEO_MP4_AUTO_WRITEBACK
+	bool "Choose the MP4 display path from image size and available RAM"
+	depends on !VIDEO_MP4_WRITEBACK
+	default y
+	help
+	  For timed playback, prefer one write-back per frame when the input
+	  has at least eight times as many pixels as the fitted output. Try
+	  the other path if the preferred buffers do not fit. Disable both
+	  write-back options to require direct scanout.
+
+config VIDEO_MP4_SAMPLE_KIB
+	int "Maximum encoded video sample size (KiB)"
+	range 16 2048
+	default 256
+
+endif

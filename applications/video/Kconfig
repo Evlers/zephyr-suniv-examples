@@ -1,4 +1,0 @@
-# SPDX-License-Identifier: Apache-2.0
-
-# Keep the shared shell priority settings.
-rsource "../../drivers/Kconfig"

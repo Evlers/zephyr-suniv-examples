@@ -483,6 +483,7 @@ static void mjpeg_worker(void *arg1, void *arg2, void *arg3)
 		mjpeg_run_job(&job);
 		atomic_set(&stats.ended_ms, (atomic_val_t)k_uptime_get_32());
 		atomic_set(&run_state, MJ_IDLE);
+		video_output_release();
 	}
 }
 
@@ -501,7 +502,7 @@ int mjpeg_player_init(void)
 int mjpeg_player_start(const struct mjpeg_job *job)
 {
 	k_mutex_lock(&mjpeg_job_lock, K_FOREVER);
-	if (atomic_get(&run_state) != MJ_IDLE) {
+	if (atomic_get(&run_state) != MJ_IDLE || !video_output_claim()) {
 		k_mutex_unlock(&mjpeg_job_lock);
 		return -EBUSY;
 	}
@@ -522,7 +523,7 @@ uint8_t *mjpeg_player_acquire_output(size_t *capacity)
 	/* Serialize the entire still operation against job submission. The
 	 * worker publishes MJ_IDLE only after its final display update. */
 	k_mutex_lock(&mjpeg_job_lock, K_FOREVER);
-	if (atomic_get(&run_state) != MJ_IDLE) {
+	if (atomic_get(&run_state) != MJ_IDLE || !video_output_claim()) {
 		k_mutex_unlock(&mjpeg_job_lock);
 		return NULL;
 	}
@@ -536,6 +537,7 @@ void mjpeg_player_release_output(bool presented)
 	if (presented) {
 		atomic_set(&displayed_idx, back_buffer_index());
 	}
+	video_output_release();
 	k_mutex_unlock(&mjpeg_job_lock);
 }
 

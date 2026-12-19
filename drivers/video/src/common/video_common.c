@@ -97,3 +97,15 @@ uint32_t video_crc32(const void *data, size_t len)
 {
 	return crc32_ieee(data, len);
 }
+
+static atomic_t output_owned;
+
+bool video_output_claim(void)
+{
+	return atomic_cas(&output_owned, 0, 1);
+}
+
+void video_output_release(void)
+{
+	atomic_clear(&output_owned);
+}

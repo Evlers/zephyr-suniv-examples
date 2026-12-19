@@ -9,6 +9,7 @@
 #ifndef VIDEO_COMMON_H_
 #define VIDEO_COMMON_H_
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -83,5 +84,18 @@ uint32_t video_cycles_to_us(uint32_t cycles);
  * @return IEEE CRC-32 value.
  */
 uint32_t video_crc32(const void *data, size_t len);
+
+/**
+ * @brief Reserve the shared display and media source for one playback job.
+ *
+ * @retval true The caller acquired exclusive access.
+ * @retval false Output is already in use.
+ */
+bool video_output_claim(void);
+
+/**
+ * @brief Release the shared display and media source after cleanup.
+ */
+void video_output_release(void);
 
 #endif /* VIDEO_COMMON_H_ */

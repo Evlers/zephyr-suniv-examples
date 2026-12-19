@@ -14,7 +14,7 @@
 #include <stdint.h>
 
 #if defined(CONFIG_FILE_SYSTEM)
-#include <zephyr/fs/fs.h>
+#include "video_file.h"
 #endif
 
 #include "mjpeg_types.h"
@@ -26,14 +26,7 @@ struct mjpeg_reader {
 	size_t mem_pos;
 	struct mjpeg_stats *stats;
 #if defined(CONFIG_FILE_SYSTEM)
-	struct fs_file_t file;
-	bool file_open;
-#if defined(CONFIG_FAT_FILESYSTEM_ELM)
-	bool sd_volume;
-#endif
-#if defined(CONFIG_USBH_MSC_DISK)
-	bool usb_volume;
-#endif
+	struct video_file input;
 #endif
 };
 

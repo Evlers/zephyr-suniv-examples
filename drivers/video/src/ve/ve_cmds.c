@@ -50,7 +50,12 @@ static int cmd_ve_reset(const struct shell *sh, size_t argc, char **argv)
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
 
+	if (!video_output_claim()) {
+		shell_error(sh, "Stop playback before resetting VE");
+		return -EBUSY;
+	}
 	ret = suniv_ve_reset(video_ve_dev());
+	video_output_release();
 	if (ret != 0) {
 		shell_error(sh, "VE reset failed: %d", ret);
 		return ret;

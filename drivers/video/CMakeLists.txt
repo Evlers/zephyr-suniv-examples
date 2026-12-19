@@ -3,9 +3,10 @@
 cmake_minimum_required(VERSION 3.20.0)
 
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
-project(suniv_video_app)
+project(suniv_video_driver_test)
 
-target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../common)
+target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../common
+	${CMAKE_CURRENT_SOURCE_DIR}/../../common/video)
 
 set(ve_asset_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/ve")
 set(ve_generator "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_ve_assets.py")
@@ -38,7 +39,7 @@ target_sources(app PRIVATE
 	src/main.c
 	src/common/video_common.c
 	src/ve/ve_cmds.c
-	src/ve/ve_usb.c
+	../../common/video/ve_usb.c
 	src/jpeg/jpeg_cmds.c
 	src/jpeg/jpeg_wb.c
 	src/mjpeg/mjpeg_player.c
@@ -49,5 +50,14 @@ target_sources(app PRIVATE
 )
 
 if(CONFIG_FILE_SYSTEM)
-	target_sources(app PRIVATE src/mjpeg/mjpeg_prefetch.c)
+	target_sources(app PRIVATE ../../common/video/video_file.c src/mjpeg/mjpeg_prefetch.c)
+endif()
+
+if(CONFIG_VIDEO_MP4_PLAYER)
+	target_sources(app PRIVATE
+		src/player/mp4_cmds.c
+		src/player/mp4_player.c
+		../../common/video/mp4_reader.c
+		src/player/mp4_video.c
+	)
 endif()

@@ -23,11 +23,14 @@ int main(void)
 	}
 	ve_usb_init();
 
-	printk("Suniv VE JPEG/MJPEG decode test\n");
+	printk("Suniv VE video player\n");
 	printk("Commands: ve info | ve reset | ve usb | ve_jpeg list | "
 	       "ve_jpeg decode <index> [layer N] | ve_jpeg wb <index>\n");
 	printk("          ve_mjpeg list | play <stream> | file <path> | "
 	       "stop | status\n");
 
+#if defined(CONFIG_VIDEO_MP4_PLAYER)
+	printk("          ve_mp4 play|bench|wb|check <path> [ms] | status | pause | resume | seek <ms> | stop\n");
+#endif
 	return 0;
 }
