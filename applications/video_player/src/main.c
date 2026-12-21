@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <zephyr/shell/shell.h>
+#include "media_volume.h"
 #include "player.h"
 #include "ve_usb.h"
 
@@ -24,38 +25,66 @@ static int32_t position(const char *s)
 	return errno || *end || value > INT32_MAX ? -1 : (int32_t)value;
 }
 
-static int command(const struct shell *sh, size_t argc, char **argv)
+static int cmd_play(const struct shell *sh, size_t argc, char **argv)
 {
-	if (argc < 2) {
+	int32_t ms = 0;
+
+	if (argc == 3U) {
+		ms = position(argv[2]);
+		if (ms < 0) {
+			shell_error(sh, "usage: player play <path> [ms]");
+			return -EINVAL;
+		}
+	}
+	return player_start(argv[1], ms);
+}
+
+static int cmd_pause(const struct shell *sh, size_t argc, char **argv)
+{
+	ARG_UNUSED(sh);
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+
+	return player_control(PLAYER_PAUSE, 0);
+}
+
+static int cmd_resume(const struct shell *sh, size_t argc, char **argv)
+{
+	ARG_UNUSED(sh);
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+
+	return player_control(PLAYER_RESUME, 0);
+}
+
+static int cmd_seek(const struct shell *sh, size_t argc, char **argv)
+{
+	int32_t ms = position(argv[1]);
+
+	if (ms < 0) {
+		shell_error(sh, "usage: player seek <ms>");
 		return -EINVAL;
 	}
-	const char *op = argv[1];
-	if (!strcmp(op, "play") && (argc == 3 || argc == 4)) {
-		return player_start(argv[2], argc == 4 ? position(argv[3]) : 0);
-	}
-	if (!strcmp(op, "seek") && argc == 3) {
-		return player_control(PLAYER_SEEK, position(argv[2]));
-	}
-	if (argc != 2) {
-		return -EINVAL;
-	}
-	if (!strcmp(op, "pause")) {
-		return player_control(PLAYER_PAUSE, 0);
-	}
-	if (!strcmp(op, "resume")) {
-		return player_control(PLAYER_RESUME, 0);
-	}
-	if (!strcmp(op, "stop")) {
-		return player_control(PLAYER_STOP, 0);
-	}
-	if (!strcmp(op, "usb")) {
-		return ve_usb_status(sh);
-	}
-	if (strcmp(op, "status")) {
-		return -EINVAL;
-	}
+	return player_control(PLAYER_SEEK, ms);
+}
+
+static int cmd_stop(const struct shell *sh, size_t argc, char **argv)
+{
+	ARG_UNUSED(sh);
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+
+	return player_control(PLAYER_STOP, 0);
+}
+
+static int cmd_status(const struct shell *sh, size_t argc, char **argv)
+{
 	struct progress s = player_status();
 	const char *state = s.playing ? (s.paused ? "paused" : "playing") : "idle";
+
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+
 	shell_print(sh, "state=%s result=%d frames=%u samples=%u first=%u size=%ux%u path=%s",
 		    state, s.result, s.frames, s.samples, s.first, s.width, s.height,
 		    !s.frames     ? "pending"
@@ -78,12 +107,32 @@ static int command(const struct shell *sh, size_t argc, char **argv)
 	}
 	return 0;
 }
-SHELL_CMD_REGISTER(player, NULL,
-		   "play <path> [ms] | pause | resume | seek <ms> | stop | status | usb", command);
+
+static int cmd_usb(const struct shell *sh, size_t argc, char **argv)
+{
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+
+	return ve_usb_status(sh);
+}
+
+SHELL_STATIC_SUBCMD_SET_CREATE(
+	player_cmds,
+	SHELL_CMD_ARG(play, NULL, "Play MP4: play <path> [ms]", cmd_play, 2, 1),
+	SHELL_CMD(pause, NULL, "Pause playback", cmd_pause),
+	SHELL_CMD(resume, NULL, "Resume playback", cmd_resume),
+	SHELL_CMD_ARG(seek, NULL, "Seek to position: seek <ms>", cmd_seek, 2, 0),
+	SHELL_CMD(stop, NULL, "Stop playback", cmd_stop),
+	SHELL_CMD(status, NULL, "Show playback state and statistics", cmd_status),
+	SHELL_CMD(usb, NULL, "Show USB host and mass storage status", cmd_usb),
+	SHELL_SUBCMD_SET_END);
+
+SHELL_CMD_REGISTER(player, &player_cmds, "MP4/AVC video player", NULL);
 
 int main(void)
 {
 	ve_usb_init();
+	(void)media_volume_init();
 	printk("MP4/AVC player ready. Run player play /SD:/clip.mp4\n");
 	return 0;
 }

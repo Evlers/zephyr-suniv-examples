@@ -10,12 +10,14 @@
 #include <string.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/drivers/video/suniv_ve_video.h>
+#include "avc_sample.h"
 #include "mp4_reader.h"
 #include "player.h"
 
-#define IN       VIDEO_BUF_TYPE_INPUT
-#define OUT      VIDEO_BUF_TYPE_OUTPUT
-#define SURFACES CONFIG_VIDEO_SUNIV_M2M_SURFACES
+#define IN              VIDEO_BUF_TYPE_INPUT
+#define OUT             VIDEO_BUF_TYPE_OUTPUT
+#define SURFACES        CONFIG_VIDEO_SUNIV_M2M_SURFACES
+#define MAX_OUTSTANDING 17U
 
 BUILD_ASSERT(CONFIG_VIDEO_BUFFER_POOL_NUM_MAX >= SURFACES + 1U);
 BUILD_ASSERT(SURFACES == 2U);
@@ -33,13 +35,14 @@ static uint32_t submitted, outstanding;
 
 /* A 32-bit queue timestamp identifies an outstanding 64-bit media PTS.
  * Lookup by token, not token modulo the table size: a reference picture
- * can remain pending while many intervening pictures are displayed.
+ * can remain pending while many intervening pictures are displayed. The M2M
+ * decoder keeps at most 16 delayed pictures and one being decoded.
  */
 static struct {
 	bool valid;
 	uint32_t token;
 	int64_t pts;
-} stamps[18];
+} stamps[MAX_OUTSTANDING];
 
 static int pull(enum video_buf_type type, struct video_buffer **buf)
 {
@@ -74,7 +77,9 @@ static int send(uint8_t *data, size_t capacity, size_t bytes, uint32_t token, ui
 	if (!rc) {
 		rc = pull(IN, &b);
 		if (rc || b != src) {
-			/* The stop path must reclaim the queued slot before reuse. */
+			/* Only src is ours on INPUT. Never release an unexpected
+			 * pointer. Keep src until decoder_close() stops and drains.
+			 */
 			return rc ? rc : -EIO;
 		}
 		rc = result(b);
@@ -196,60 +201,6 @@ int decoder_open(const struct mp4_track *track)
 	return rc;
 }
 
-/* Most MP4 tracks already store four-byte lengths. Validate the packet
- * without copying it. For short prefixes reserve all extra bytes up front,
- * then expand from left to right without overwriting unread payload.
- */
-static int normalize(uint8_t *data, size_t bytes, size_t *size)
-{
-	size_t used = 0;
-	size_t pos = 0;
-	bool picture = false;
-
-	if (bytes > MP4_SAMPLE_BYTES) {
-		return -EMSGSIZE;
-	}
-	while (pos < bytes) {
-		if (bytes - pos < length_size) {
-			return -EBADMSG;
-		}
-		uint32_t len = length_size == 4   ? sys_get_be32(data + pos)
-			       : length_size == 2 ? sys_get_be16(data + pos)
-						  : data[pos];
-		pos += length_size;
-		if (!len || len > bytes - pos) {
-			return -EBADMSG;
-		}
-		if (MP4_SAMPLE_BYTES - used < 4U || len > MP4_SAMPLE_BYTES - used - 4U) {
-			return -EMSGSIZE;
-		}
-		uint8_t type = data[pos] & 31U;
-		picture |= type == 1 || type == 5;
-		used += 4U + len;
-		pos += len;
-	}
-	if (!picture) {
-		return -EBADMSG;
-	}
-	if (length_size < 4) {
-		size_t from = used - bytes;
-		size_t to = 0;
-
-		memmove(data + from, data, bytes);
-		while (from < used) {
-			uint32_t len = length_size == 2 ? sys_get_be16(data + from) : data[from];
-
-			from += length_size;
-			sys_put_be32(len, data + to);
-			memmove(data + to + 4U, data + from, len);
-			from += len;
-			to += len + 4U;
-		}
-	}
-	*size = used;
-	return 0;
-}
-
 int decoder_submit(const struct mp4_packet *packet, uint8_t *discarded)
 {
 	*discarded = 0;
@@ -261,7 +212,8 @@ int decoder_submit(const struct mp4_packet *packet, uint8_t *discarded)
 		return send(input, sizeof(input), 0, 0, NULL);
 	}
 	size_t bytes;
-	int rc = normalize(packet->data, packet->sample.size, &bytes);
+	int rc = avc_sample_normalize(packet->data, packet->sample.size, MP4_SAMPLE_BYTES,
+				      length_size, &bytes);
 	if (rc) {
 		return rc;
 	}

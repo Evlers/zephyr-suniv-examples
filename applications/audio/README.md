@@ -3,9 +3,14 @@
 Evlers Reel / MangoPi R3 的独立 WAV 音乐播放示例，不依赖 LVGL 或显示栈。
 从 FAT 卷读取 16-bit PCM WAV，经内部 suniv codec DAC 播放：
 
-- `/SD:`：TF/SD 卡（MangoPi R3 等有卡槽的板子）；
+- `/SD:`：TF/SD 卡（MangoPi R3 等有卡槽的板子），默认读写；
 - `/USB:`：USB OTG 主机 U 盘（Evlers Reel，需 `usb_host.conf` + overlay）；
-- `/DDR:`：可选的 DDR 内存盘，bench 测试用（无卡、无 U 盘时，见下文）。
+- `/DDR:`：可选的 DDR 内存盘，bench 测试用（无卡、无 U 盘时，见下文），默认读写。
+
+USB 控制器在同一固件中只能二选一：`usb_host.conf` 选择 Host 角色读取 U 盘，
+此时 `/SD:`（以及 `/DDR:`）为只读；`usb_msc.conf` 选择 Device MSC 角色，
+把 `/SD:`（启用 DDR bench 时还包括 `/DDR:`）导出给电脑写入资源文件，停止共享后
+板端重新读写挂载。
 
 Zephyr v4.5 没有内建 WAV/MP3 解码库，本示例自带轻量 RIFF/WAVE 头解析
 （`src/wav.c`），只接受 16-bit PCM mono/stereo。suniv 内部 codec DAC 硬件
@@ -26,11 +31,11 @@ west build -p always -b evlers_reel/f1c100s \
 ```
 
 `usb_host.conf` 打开 USB host（MUSB 主机控制器 + `USBH_MSC_CLASS` +
-`USBH_MSC_DISK`）和 BQ24259 OTG 升压，FAT 卷挂载点 `/USB:`（只读挂载，
-播完/失败后卸载，换盘可重新执行命令）；自定义卷表为 `SD,USB`，保留
-`prj.conf` 的 `/SD:`。必须电池供电且 Type-C 口不能有
-外部 VBUS；U 盘走 Type-C OTG 转接头，串口走独立的 CH343。支持 512 B
-扇区的 FAT16/FAT32/exFAT。
+`USBH_MSC_DISK`）和 BQ24259 OTG 升压；自定义卷表为 `SD,USB`。Host 角色下
+不支持 TF/DDR 写入：`/SD:` 与 `/USB:` 都以只读标志常驻挂载，`fs` shell 的
+写操作返回 `-EROFS`。U 盘移除后后台线程会卸载旧挂载，重新识别后自动挂载
+新盘。必须电池供电且 Type-C 口不能有外部 VBUS；U 盘走 Type-C OTG 转接头，
+串口走独立的 CH343。支持 512 B 扇区的 FAT16/FAT32/exFAT。
 
 ### MangoPi R3 — TF 卡
 
@@ -40,21 +45,66 @@ west build -p always -b mangopi_r3/f1c200s \
     zephyr-suniv-examples/applications/audio
 ```
 
-基础 `prj.conf` 启用 FATFS + SDHC/SDMMC 磁盘；每个播放/列表任务开始时挂载
-`/SD:`、结束后卸载（`FS_MOUNT_FLAG_NO_FORMAT`，不格式化卡），挂载失败会回滚
-本次 FatFs 注册和磁盘引用。`boards/mangopi_r3_f1c200s.overlay`
-打开内部 codec 节点（SoC dtsi 里默认 disabled）：MangoPi R3 的模拟输出
-OUT-/OUT+/HPCOM 在 P1 排针 16–18 脚，板载 PAM8403 功放不需要使能脚，因此
-overlay 不设 `amp-gpios`。
+基础 `prj.conf` 启用 FATFS + SDHC/SDMMC 磁盘、`CONFIG_FILE_SYSTEM_SHELL=y`
+和公共媒体挂载模块；`/SD:` 以 `FS_MOUNT_FLAG_NO_FORMAT` 常驻挂载，默认读写
+（不格式化卡），可用 `fs write` / `fs cp` 等方式写入测试文件（`fs write` 的数据
+参数是十六进制字节，例如 `fs write /SD:/TEST.TXT 41 42`）；拔卡后会自动卸载，
+插卡后重新挂载。只有选择 `usb_host.conf` 时 `/SD:` 才改为只读。
+
+`boards/mangopi_r3_f1c200s.overlay` 打开内部 codec 节点（SoC dtsi 里默认
+disabled）：MangoPi R3 的模拟输出 OUT-/OUT+/HPCOM 在 P1 排针 16–18 脚，板载
+PAM8403 功放不需要使能脚，因此 overlay 不设 `amp-gpios`。
+
+### USB MSC Device — 电脑写入 /SD: 与 /DDR:
+
+```sh
+# MangoPi R3，导出 TF 卡 /SD:
+west build -p always -b mangopi_r3/f1c200s \
+    -d build/mangopi-r3-audio-usbmsc \
+    zephyr-suniv-examples/applications/audio -- \
+    -DEXTRA_CONF_FILE=usb_msc.conf \
+    -DEXTRA_DTC_OVERLAY_FILE=boards/mangopi_r3_usb_device.overlay
+
+# Evlers Reel 将板型和 overlay 换为 evlers_reel/f1c100s 与
+# boards/evlers_reel_usb_device.overlay。
+```
+
+带 DDR bench 时可同时导出 `/SD:` 和 `/DDR:`：
+
+```sh
+west build -p always -b mangopi_r3/f1c200s \
+    -d build/mangopi-r3-audio-ddr-usbmsc \
+    zephyr-suniv-examples/applications/audio -- \
+    -DEXTRA_CONF_FILE="usb_msc.conf;ddr_fat.conf" \
+    -DEXTRA_DTC_OVERLAY_FILE="boards/mangopi_r3_usb_device.overlay;boards/ddr_fat.overlay" \
+    -DAUDIO_DDR_FAT_DIR=$PWD/build/audio-ddr-wavs
+```
+
+设备模式下电脑看到可移动磁盘：LUN0 为 TF 卡（`/SD:`），构建了 DDR bench 时
+LUN1 为 DDR 内存盘（`/DDR:`）。直接用电脑复制 WAV 文件到对应盘，安全弹出/
+卸载后在串口执行 `usb_msc off`（或拔掉 OTG 线）即可停止共享并把卷重新以
+读写方式挂载回板端，随后用 `fs ls /SD:` / `fs ls /DDR:` 和 `audio play`
+测试新文件。USB MSC 设备模式共享期间（电脑作为 USB Host 已配置设备时），
+本地卷处于导出状态，`audio play` 会返回 `-EBUSY`；`usb_msc status` 查看状态，
+`usb_msc on` 可重新开启共享。PC 连接期间插入或更换 TF 卡时，后台线程会重新
+探测介质并更新导出的 LUN。执行 `fs` shell 命令期间，后台线程会暂缓自动卸载
+或导出，命令结束后再继续。USB Host（`usb_host.conf`）与 USB Device MSC
+（`usb_msc.conf`）不能同时启用。
 
 ## 命令
 
 ```text
-audio list /SD: | /USB: | /DDR:        # 异步列出卷上的文件
 audio play <path> [loop]               # 异步开始播放，如 audio play /SD:/TEST.WAV
 audio status                           # 当前文件、last_result 与 app/driver 计数器
 audio stop                             # 停止并等待 worker 收尾（最长 3 s）
+fs ls /                                # 列出已挂载卷（SD:、USB:、DDR:）
+fs ls /SD:                             # 用 Zephyr fs shell 浏览卷内文件
+usb_msc status                         # USB MSC 设备模式：共享状态与卷状态
+usb_msc off                            # 停止共享并重新本地挂载（unplug 也可）
+usb_msc on                             # 重新开启共享
 ```
+
+`usb_msc` 命令只在 `usb_msc.conf` 构建中提供；默认和 USB Host 构建没有该命令。
 
 ## 音量与静音
 
@@ -77,16 +127,18 @@ codec set_prop codec@1c23c00 mute all 0       # 取消静音
 
 ## 说明
 
-- 存储 IO 与 DMA 消费通过 8×4 KB 环形缓冲解耦；worker 线程负责挂载/解析
-  WAV、列目录并持续补给 ring，codec `tx_done` 回调（系统工作队列，非 ISR）
-  取块调用 `audio_codec_write()`，空档补静音并计 underrun。
+- 存储 IO 与 DMA 消费通过 8×4 KB 环形缓冲解耦；worker 线程负责打开/解析
+  WAV 并持续补给 ring，codec `tx_done` 回调（系统工作队列，非 ISR）取块调用
+  `audio_codec_write()`，空档补静音并计 underrun。
 - 开播前先预填 ring，再配置并启动 codec、提交首两块启动 DMA，避免开头
-  underrun；`audio play` 和 `audio list` 都在 worker 线程异步执行并立即返回，
-  播放/列目录中 `audio stop` / `audio status` 仍可用，`audio stop` 可取消列表；
-  每个文件按自身采样率/声道重新配置 codec，不做重采样。
-- 每次任务开始挂载、结束释放对应卷；挂载失败回滚本次 FatFs 注册和磁盘引用，
-  打开失败、读错、正常结束和主动停止都会先关闭文件再卸载，卸载失败在下次
-  任务前重试。预读/播放中遇到文件提前 EOF 或声明数据长度超过文件大小按截断
+  underrun；`audio play` 在 worker 线程异步执行并立即返回，播放中
+  `audio stop` / `audio status` 仍可用；每个文件按自身采样率/声道重新配置
+  codec，不做重采样。
+- 卷由公共媒体模块常驻挂载，播放只打开/关闭文件并持有卷引用，结束不会卸载
+  卷。`/SD:` 和 `/DDR:` 默认读写，USB Host 配置下只读；USB MSC 设备模式下
+  共享给电脑期间本地卷卸载，停止共享或拔出 USB 后同步并重新挂载。后台线程
+  定期校验介质并处理拔卡、U 盘移除/更换后的卸载与重新挂载。
+  预读/播放中遇到文件提前 EOF 或声明数据长度超过文件大小按截断
   错误处理，不会补零当作正常结束；只有合法末块不足 4 KiB 时补零。
 - 自然结束会等待所有已成功提交的 DMA 块（含预填和静音块）完成；ring 已满或
   自然结束等待 DMA 回调期间若超过 `4 × 块时长 + 1 s` 无进展，按超时失败处理
@@ -127,7 +179,7 @@ ffmpeg -i in.wav -c:a pcm_s16le -ar 48000 -ac 2 out.wav
 把一批 WAV 打成 8 MiB FAT16 镜像，链进固件 `.rodata`（CMake 变量
 `AUDIO_DDR_FAT_DIR` 指定 WAV 目录，每次构建自动重新生成），启动时拷到 DDR
 `0x81000000`（`boards/ddr_fat.overlay` 的 `memory@81000000` 节点），然后
-像普通卷一样挂载为 `/DDR:`：
+像普通卷一样在启动时以读写常驻挂载为 `/DDR:`（可用 `fs` shell 或 USB MSC 写入）：
 
 ```sh
 west build -p always -b evlers_reel/f1c100s \
@@ -143,4 +195,5 @@ west build -p always -b evlers_reel/f1c100s \
 - `ddr_fat.conf` 的自定义挂载点列表为 `"SD,DDR"`（保留 `/SD:`）；
 - 镜像大小由 `-DAUDIO_DDR_FAT_SIZE_MB` 调整（默认 8），ramdisk 的
   `sector-count` 需同步改 overlay（512 × 16384 = 8 MiB）；
-- 换素材后需重新构建镜像并重新装载固件。
+- 换素材后需重新构建镜像并重新装载固件；也可以保留任意种子镜像，启动后通过
+  USB MSC 设备模式直接把 WAV 写入 `/DDR:`，内容在复位/掉电后丢失。

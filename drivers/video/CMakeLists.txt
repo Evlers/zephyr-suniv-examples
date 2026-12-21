@@ -6,6 +6,7 @@ find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(suniv_video_driver_test)
 
 target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../common
+	${CMAKE_CURRENT_SOURCE_DIR}/../../common/media
 	${CMAKE_CURRENT_SOURCE_DIR}/../../common/video)
 
 set(ve_asset_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/ve")
@@ -39,6 +40,8 @@ target_sources(app PRIVATE
 	src/main.c
 	src/common/video_common.c
 	src/ve/ve_cmds.c
+	../../common/media/media_volume.c
+	../../common/media/media_usb_msc.c
 	../../common/video/ve_usb.c
 	src/jpeg/jpeg_cmds.c
 	src/jpeg/jpeg_wb.c

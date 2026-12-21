@@ -5,10 +5,13 @@ cmake_minimum_required(VERSION 3.20.0)
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(suniv_audio_app)
 
+target_include_directories(app PRIVATE ../../common/media)
+
 target_sources(app PRIVATE
 	src/main.c
-	src/medium.c
 	src/wav.c
+	../../common/media/media_volume.c
+	../../common/media/media_usb_msc.c
 )
 
 # Optional DDR FAT bench image: a FAT16 image built from the WAV files in

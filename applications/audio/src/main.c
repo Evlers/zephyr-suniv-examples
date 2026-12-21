@@ -4,21 +4,26 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Evlers Reel standalone audio player.  Plays 16-bit PCM WAV files from a
- * FAT volume on the SD/TF card (/SD:) or a USB mass-storage U disk (/USB:)
- * through the internal suniv codec DAC, without LVGL or the display stack.
+ * FAT volume on the SD/TF card (/SD:), a USB mass-storage U disk (/USB:) or
+ * the optional DDR image (/DDR:) through the internal suniv codec DAC,
+ * without LVGL or the display stack.
  *
- * Data flow: the shell hands a job to a worker thread that mounts the
- * volume, parses the WAV header and keeps an eight-block ring buffer topped
+ * Data flow: the shell hands a job to a worker thread that opens the
+ * file, parses the WAV header and keeps an eight-block ring buffer topped
  * up from the file.  The codec TX completion callback (system workqueue)
  * drains the ring into the two DMA slots, so slow storage (USB MSC, FatFs)
  * never stalls the audio stream.  Playback is asynchronous so `audio stop`
  * and `audio status` stay available while a file plays.
  *
+ * The FAT volumes stay mounted so the file system shell can browse and write
+ * them with `fs`.  They are read-write unless the USB host configuration is
+ * selected; USB device MSC builds export them to a PC and remount them locally
+ * after sharing stops.
+ *
  * Shell:
  *   audio play <path> [loop]   start a WAV file (asynchronous)
  *   audio stop                 stop the current job
  *   audio status               playback counters and codec DMA stats
- *   audio list <dir>           list files on /SD:, /USB: or /DDR:
  *
  * Optional bench builds can also mount an embedded FAT16 image as /DDR:
  * (boards/ddr_fat.overlay + ddr_fat.conf + AUDIO_DDR_FAT_DIR).
@@ -40,7 +45,7 @@
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/util.h>
 
-#include "medium.h"
+#include "media_volume.h"
 #include "wav.h"
 
 #if defined(CONFIG_FILE_SYSTEM)
@@ -54,13 +59,7 @@
 #define AUDIO_RING_BLOCKS 8U
 #define AUDIO_PATH_MAX 96U
 
-enum audio_job_kind {
-	AUDIO_JOB_PLAY = 0,
-	AUDIO_JOB_LIST,
-};
-
 struct audio_job {
-	enum audio_job_kind kind;
 	bool loop;
 	char path[AUDIO_PATH_MAX];
 };
@@ -393,7 +392,7 @@ static int audio_play_job(const struct audio_job *job)
 		.dai_type = AUDIO_DAI_TYPE_INVALID,
 		.dai_route = AUDIO_ROUTE_PLAYBACK,
 	};
-	enum audio_medium_id medium = AUDIO_MEDIUM_NONE;
+	enum media_volume_id volume = MEDIA_VOLUME_NONE;
 	bool file_open = false;
 	bool playback_started = false;
 	uint32_t remaining;
@@ -429,9 +428,9 @@ static int audio_play_job(const struct audio_job *job)
 	atomic_set(&st_read_errors, 0);
 	st_bytes_reset();
 
-	ret = audio_medium_prepare(job->path, &medium);
+	ret = media_volume_acquire(job->path, &volume);
 	if (ret != 0) {
-		printk("audio: cannot prepare medium for %s: %d\n", job->path, ret);
+		printk("audio: cannot mount volume for %s: %d\n", job->path, ret);
 		return ret;
 	}
 
@@ -652,12 +651,9 @@ out_close:
 		}
 	}
 out_release:
-	if (medium != AUDIO_MEDIUM_NONE) {
-		int release_ret = audio_medium_release(medium);
-
-		if (release_ret != 0) {
-			audio_note_error(release_ret);
-		}
+	if (volume != MEDIA_VOLUME_NONE) {
+		media_volume_release(volume);
+		volume = MEDIA_VOLUME_NONE;
 	}
 	final_err = (int)atomic_get(&first_error);
 	if (final_err == 0 && ret != 0) {
@@ -696,76 +692,6 @@ out_release:
 	return final_err;
 }
 
-static int audio_list_job(const char *path)
-{
-#if defined(CONFIG_FILE_SYSTEM) && defined(CONFIG_FAT_FILESYSTEM_ELM)
-	struct fs_dir_t dir;
-	struct fs_dirent entry;
-	enum audio_medium_id medium = AUDIO_MEDIUM_NONE;
-	unsigned int count = 0U;
-	bool stopped = false;
-	int ret;
-
-	ret = audio_medium_prepare(path, &medium);
-	if (ret != 0) {
-		printk("audio: cannot prepare medium for %s: %d\n", path, ret);
-		return ret;
-	}
-	fs_dir_t_init(&dir);
-	ret = fs_opendir(&dir, path);
-	if (ret != 0) {
-		printk("audio: open dir %s failed: %d\n", path, ret);
-		goto out_release;
-	}
-	printk("audio: %s\n", path);
-	for (;;) {
-		if (atomic_get(&audio_stop) != 0) {
-			stopped = true;
-			ret = 0;
-			break;
-		}
-		ret = fs_readdir(&dir, &entry);
-		if (ret != 0) {
-			printk("audio: read dir %s failed: %d\n", path, ret);
-			break;
-		}
-		if (entry.name[0] == '\0') {
-			ret = 0;
-			break;
-		}
-		if (entry.type == FS_DIR_ENTRY_FILE) {
-			printk("  %-36s %u bytes\n", entry.name,
-			       (unsigned int)entry.size);
-			count++;
-		}
-	}
-	{
-		int close_ret = fs_closedir(&dir);
-
-		if (close_ret != 0 && ret == 0) {
-			ret = close_ret;
-		}
-	}
-	printk("audio: %u file(s)%s\n", count, stopped ? " (stopped)" : "");
-out_release:
-	{
-		int release_ret = audio_medium_release(medium);
-
-		if (release_ret != 0) {
-			printk("audio: release %s failed: %d\n", path,
-			       release_ret);
-			if (ret == 0) {
-				ret = release_ret;
-			}
-		}
-	}
-	return ret;
-#else
-	ARG_UNUSED(path);
-	return -ENOTSUP;
-#endif
-}
-
 static void audio_worker_fn(void *p1, void *p2, void *p3)
 {
 	ARG_UNUSED(p1);
@@ -776,11 +702,7 @@ static void audio_worker_fn(void *p1, void *p2, void *p3)
 		int ret;
 
 		k_sem_take(&audio_job_sem, K_FOREVER);
-		if (audio_job.kind == AUDIO_JOB_PLAY) {
-			ret = audio_play_job(&audio_job);
-		} else {
-			ret = audio_list_job(audio_job.path);
-		}
+		ret = audio_play_job(&audio_job);
 		atomic_set(&last_result, ret);
 		atomic_set(&audio_busy, 0);
 	}
@@ -815,7 +737,6 @@ static int cmd_play(const struct shell *sh, size_t argc, char **argv)
 		return -EBUSY;
 	}
 	atomic_clear(&audio_stop);
-	audio_job.kind = AUDIO_JOB_PLAY;
 	audio_job.loop = loop;
 	strncpy(audio_job.path, path, sizeof(audio_job.path) - 1U);
 	audio_job.path[sizeof(audio_job.path) - 1U] = '\0';
@@ -882,38 +803,13 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
-static int cmd_list(const struct shell *sh, size_t argc, char **argv)
-{
-	const char *path = argv[1];
-
-	if (strcmp(path, "/SD:") != 0 && strcmp(path, "/USB:") != 0 &&
-	    strcmp(path, "/DDR:") != 0) {
-		shell_error(sh, "usage: audio list /SD: | /USB: | /DDR:");
-		return -EINVAL;
-	}
-	if (atomic_cas(&audio_busy, 0, 1) == false) {
-		shell_error(sh, "audio is busy; run 'audio stop' first");
-		return -EBUSY;
-	}
-	atomic_clear(&audio_stop);
-	audio_job.kind = AUDIO_JOB_LIST;
-	audio_job.loop = false;
-	strncpy(audio_job.path, path, sizeof(audio_job.path) - 1U);
-	audio_job.path[sizeof(audio_job.path) - 1U] = '\0';
-	k_sem_give(&audio_job_sem);
-	shell_print(sh, "audio: list requested: %s", path);
-	return 0;
-}
-
 SHELL_STATIC_SUBCMD_SET_CREATE(
 	audio_cmds,
 	SHELL_CMD_ARG(play, NULL, "Play WAV: play <path> [loop]",
 		      cmd_play, 2, 1),
-	SHELL_CMD(stop, NULL, "Stop current playback/list", cmd_stop),
+	SHELL_CMD(stop, NULL, "Stop current playback", cmd_stop),
 	SHELL_CMD(status, NULL, "Show playback and codec DMA counters",
 		  cmd_status),
-	SHELL_CMD_ARG(list, NULL, "List files: list /SD: | /USB: | /DDR:",
-		      cmd_list, 2, 0),
 	SHELL_SUBCMD_SET_END);
 
 SHELL_CMD_REGISTER(audio, &audio_cmds,
@@ -922,7 +818,7 @@ SHELL_CMD_REGISTER(audio, &audio_cmds,
 int main(void)
 {
 	printk("audio: WAV (PCM16) playback from /SD:, /USB: or /DDR:\n");
-	printk("Commands: audio play <path> [loop] | stop | status | list <dir>\n");
+	printk("Commands: audio play <path> [loop] | stop | status; fs ls /SD: | /USB: | /DDR:\n");
 
 	if (!device_is_ready(codec)) {
 		printk("audio: codec is not ready\n");
@@ -934,6 +830,7 @@ int main(void)
 #if AUDIO_HAS_USB_HOST
 	audio_usb_host_start();
 #endif
+	(void)media_volume_init();
 
 	return 0;
 }

@@ -19,10 +19,11 @@ drivers/video/
 ├── prj.conf                  # 默认启用 VE、显示和 Shell
 ├── mp4.conf                  # 可选 MP4/AVC 播放器，需同时启用文件系统
 ├── fat_sd.conf               # 可选：/SD: FAT 文件播放
-├── usb_host.conf             # 可选：/USB: USB host 文件播放
-├── boards/                   # 板级 overlay/conf（面板、VE 使能、USB host）
+├── usb_host.conf             # 可选：/USB: USB host 文件播放（/SD: 只读）
+├── usb_msc.conf              # 可选：USB MSC Device，电脑写入 /SD:
+├── boards/                   # 板级 overlay/conf（面板、VE 使能、USB host/device）
 ├── src/
-│   ├── main.c                # 初始化播放线程和 USB Host，打印命令提示
+│   ├── main.c                # 初始化播放线程和 USB Host/Device，打印命令提示
 │   ├── common/               # 设备、显示互斥、缩放与计时
 │   ├── ve/                   # `ve` 诊断命令
 │   ├── jpeg/                 # `ve_jpeg` 单帧解码与 DEFE 写回测试
@@ -78,9 +79,11 @@ west build -p always -b evlers_reel/f1c100s \
 ```
 
 `fat_sd.conf` 打开 `FILE_SYSTEM`、`FAT_FILESYSTEM_ELM`、`SDHC`/
-`SDMMC_STACK`/`DISK_DRIVER_SDMMC` 和 `DISK_ACCESS`，首次文件播放时把
-SDMMC 卡以 `FS_MOUNT_FLAG_NO_FORMAT` 挂载到 `/SD:`；只读访问文件，不格式化，
-没有卡时内置流仍可用。
+`SDMMC_STACK`/`DISK_DRIVER_SDMMC`、`DISK_ACCESS` 和 `FILE_SYSTEM_SHELL`，
+启动时把 SDMMC 卡以 `FS_MOUNT_FLAG_NO_FORMAT` 常驻挂载到 `/SD:`，默认读写
+（不格式化），可用 `fs ls /SD:` 浏览、`fs write` / `fs cp` 写入测试文件
+（`fs write` 的数据参数是十六进制字节，例如 `fs write /SD:/TEST.TXT 41 42`）。
+拔卡后自动卸载，插卡后重新挂载；没有卡时内置流仍可用。
 
 USB OTG 主机 U 盘（`usb_host.conf` + 板级 overlay）：
 
@@ -101,15 +104,45 @@ west build -p always -b mangopi_r3/f1c200s \
 ```
 
 `usb_host.conf` 打开 USB host（MUSB 主机控制器 + `USBH_MSC_CLASS`）、只读
-MSC 磁盘驱动（`USBH_MSC_DISK`，磁盘名 `USB`），FAT 卷挂载点为 `/USB:`。
+MSC 磁盘驱动（`USBH_MSC_DISK`，磁盘名 `USB`）、SDHC/SDMMC 磁盘驱动和
+`FILE_SYSTEM_SHELL`；自定义卷表为 `SD,USB`。Host 角色下不支持 TF 写入：
+`/SD:` 与 `/USB:` 都以只读标志常驻挂载，`fs` 写操作返回 `-EROFS`。
 Reel 通过 BQ24259 OTG 升压提供 VBUS，必须电池供电且 Type-C 口不能有外部
 VBUS（不要同时用该口接电脑），U 盘走 OTG 转接头、串口走独立的 CH343。
 R3 的 J2 VBUS 直连 VCCIN、没有 ID 检测和升压，U 盘接 J2 时需由 J3 console
 USB 或独立 5 V 供电（见 `drivers/usb_host_msc/README.md`）。支持 512 字节
-逻辑扇区的 FAT16/FAT32/exFAT；播放结束或打开失败时卸载 `/USB:`，播放中
-拔盘会终止读取，换盘后重新执行文件命令即可重新挂载。MSC 使用
+逻辑扇区的 FAT16/FAT32/exFAT；播放结束或打开失败不会卸载 `/USB:`，播放中
+拔盘会终止读取，后台线程检测到介质移除或更换后自动卸载旧挂载，新盘就绪后
+重新挂载；`fs ls /USB:` 可浏览卷内文件。MSC 使用
 READ CAPACITY(10) 和 READ(10)，不支持需要 64 位块地址的磁盘。Nano 使用
 内置流或 SD 卡文件构建。
+
+USB OTG 设备 MSC（`usb_msc.conf` + 板级 overlay，与 USB Host 二选一）：
+
+```sh
+# Evlers Reel
+west build -p always -b evlers_reel/f1c100s \
+    -d build/video-usbmsc \
+    zephyr-suniv-examples/drivers/video -- \
+    -DEXTRA_CONF_FILE=usb_msc.conf \
+    -DEXTRA_DTC_OVERLAY_FILE=boards/evlers_reel_usb_device.overlay
+
+# MangoPi R3
+west build -p always -b mangopi_r3/f1c200s \
+    -d build/video-r3-usbmsc \
+    zephyr-suniv-examples/drivers/video -- \
+    -DEXTRA_CONF_FILE=usb_msc.conf \
+    -DEXTRA_DTC_OVERLAY_FILE=boards/mangopi_r3_usb_device.overlay
+```
+
+`usb_msc.conf` 启用 USB Device MSC、SDHC/SDMMC、FAT 文件系统与 `fs` shell。
+电脑看到一个可移动磁盘（LUN0，TF 卡 `/SD:`），可直接复制 MP4/MJPEG 资源；
+安全弹出/卸载后在串口执行 `usb_msc off`（或拔掉 OTG 线）停止共享并重新
+挂载 `/SD:`，再用 `fs ls /SD:` 和 `ve_mjpeg file /SD:/...` 或
+`ve_mp4 play /SD:/...` 测试。USB MSC 设备模式共享期间（电脑作为 USB Host 已
+配置设备时），本地卷处于导出状态，文件播放返回 `-EBUSY`；`usb_msc status` /
+`usb_msc on` 查询和重新开启共享。执行 `fs` shell 命令期间，后台线程会暂缓自动
+卸载或导出，命令结束后再继续。
 
 ### MP4 文件播放
 
@@ -358,8 +391,11 @@ ve_mjpeg stop
   `ve usb` 分别报告控制器就绪状态（`host=`）与 host 协议栈启动结果
   （`usb-stack=` 及错误码）。`ve_mjpeg bench` 在 U 盘中部顺序读取指定块数
   （1–64）和次数（1–1000），绕过 FAT，仅空闲时可用，介质被移除或更换时终止。
-- **存储**：文件播放需要 `fat_sd.conf`（`/SD:`）或 `usb_host.conf`（`/USB:`）
-  构建；无介质或挂载失败时错误记录在 `ve_mjpeg status`，不影响内置流。挂载
-  失败会回滚本次 FatFs 注册和磁盘引用；打开失败、正常结束、`stop` 或读写错误
-  都先停止预读、关闭句柄再释放挂载，卸载失败会在下次播放前重试。帧率受存储
-  吞吐、解码和屏幕刷新率限制，`fps 0` 不额外休眠。
+- **存储**：文件播放需要 `fat_sd.conf`（`/SD:`）、`usb_msc.conf`（`/SD:`）
+  或 `usb_host.conf`（`/SD:`、`/USB:`）构建；`/SD:` 默认读写，`usb_host.conf`
+  构建中 `/SD:` 与 `/USB:` 只读。无介质或挂载失败时错误记录在
+  `ve_mjpeg status`，不影响内置流。挂载失败会回滚本次 FatFs 注册和磁盘引用；
+  打开失败、正常结束、`stop` 或读写错误只停止预读、关闭句柄并释放卷引用，
+  不卸载常驻卷。后台线程处理拔卡、U 盘移除/更换后的重新挂载；USB MSC 设备
+  模式下共享给电脑期间本地卷卸载，停止共享或拔出 USB 后重新挂载。
+  帧率受存储吞吐、解码和屏幕刷新率限制，`fps 0` 不额外休眠。

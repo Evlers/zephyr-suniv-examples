@@ -3,7 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * Shared read-only playback file handling.
+ * Shared playback file handling.
  */
 
 #ifndef VIDEO_FILE_H_
@@ -11,33 +11,39 @@
 
 #include <zephyr/fs/fs.h>
 
+#include "media_volume.h"
+
 struct video_file {
 	struct fs_file_t file;
 	bool file_open;
-#if defined(CONFIG_FAT_FILESYSTEM_ELM)
-	bool sd_volume;
-#endif
-#if defined(CONFIG_USBH_MSC_DISK)
-	bool usb_volume;
-#endif
+	enum media_volume_id volume;
 };
 
 /**
- * @brief Mount the requested volume and open a playback source read-only.
+ * @brief Open a playback source on a persistently mounted volume.
  *
- * @param[out] source File and mount state owned by the active player.
+ * The `/SD:` FAT volume and, when enabled, the `/USB:` FAT/exFAT volume stay
+ * mounted; `/USB:` is read-only and `/SD:` is read-only in USB host builds.
+ * Opening a file pins the volume; closing releases it.
+ *
+ * @param[out] source File and volume reference owned by the active player.
  * @param[in] path Absolute source path.
  *
- * @return Zero or a negative mount or open error.
+ * @retval 0 Source opened.
+ * @retval -EINVAL Invalid argument or unsupported path prefix.
+ * @retval -ENOTSUP The path selects a filesystem that is not built in.
+ * @return Other negative mount or open error.
  */
 int video_file_open(struct video_file *source, const char *path);
 
 /**
- * @brief Close a playback source and release any volume mounted for it.
+ * @brief Close a playback source and release the volume reference.
  *
- * @param[in,out] source Active file and mount state.
+ * @param[in,out] source Active file and volume state.
  *
- * @return Zero or the first negative close or unmount error.
+ * @retval 0 Source closed and volume reference released.
+ * @retval -EINVAL Invalid argument.
+ * @return Negative close error.
  */
 int video_file_close(struct video_file *source);
 #endif

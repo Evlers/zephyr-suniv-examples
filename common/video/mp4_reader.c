@@ -38,7 +38,8 @@ static size_t available;
 static int read_at(void *ctx, uint64_t pos, void *dst, size_t len)
 {
 	struct fs_file_t *file = ctx;
-	if (atomic_get(&stopping) || atomic_get(cancelled)) {
+
+	if (atomic_get(&stopping) || (cancelled && atomic_get(cancelled))) {
 		return -ECANCELED;
 	}
 	if (pos > file_size || len > file_size - pos || (off_t)pos < 0 ||
@@ -55,7 +56,12 @@ static int read_at(void *ctx, uint64_t pos, void *dst, size_t len)
 		file_position = pos;
 	}
 	while (len) {
+		if (atomic_get(&stopping) || (cancelled && atomic_get(cancelled))) {
+			file_position = UINT64_MAX;
+			return -ECANCELED;
+		}
 		ssize_t n = fs_read(file, dst, len);
+
 		if (n <= 0) {
 			file_position = UINT64_MAX;
 			return n < 0 ? n : -EIO;
@@ -102,6 +108,9 @@ static int load_sample(const struct mp4_sample *sample, uint8_t *dst)
 int mp4_reader_open(union mp4_workspace *work, struct fs_file_t *file, uint64_t size,
 		    atomic_t *cancel)
 {
+	if (!work || !file) {
+		return -EINVAL;
+	}
 	demux = work;
 	input_file = file;
 	file_size = size;
@@ -163,7 +172,14 @@ void mp4_reader_start(unsigned int track, uint32_t first, uint32_t end)
 
 int mp4_reader_next(const struct mp4_packet **packet)
 {
-	k_sem_take(&ready, K_FOREVER);
+	if (!packet) {
+		return -EINVAL;
+	}
+	while (k_sem_take(&ready, K_MSEC(20)) != 0) {
+		if (cancelled && atomic_get(cancelled)) {
+			return -ECANCELED;
+		}
+	}
 	*packet = &slots[consumer].packet;
 	return slots[consumer].result;
 }

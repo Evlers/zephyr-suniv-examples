@@ -30,7 +30,7 @@ struct mp4_packet {
  * @param[out] work Demux workspace retained until the reader stops.
  * @param[in] file Open file owned by the player.
  * @param[in] size File size in bytes.
- * @param[in] cancel Playback cancellation flag.
+ * @param[in] cancel Optional playback cancellation flag polled during I/O.
  *
  * @return Track count or a negative parser or file error.
  */
@@ -49,9 +49,12 @@ void mp4_reader_start(unsigned int track, uint32_t first, uint32_t end);
 /**
  * @brief Wait for the next access unit in decode order.
  *
+ * The wait observes the cancellation flag supplied to mp4_reader_open().
+ *
  * @param[out] packet Borrowed packet valid until release.
  *
  * @retval 0 Packet available. Release it once after decoding.
+ * @retval -ECANCELED The playback cancellation flag was set while waiting.
  * @return Negative errno on failure. Stop the reader before another call.
  */
 int mp4_reader_next(const struct mp4_packet **packet);

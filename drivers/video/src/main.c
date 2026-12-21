@@ -11,6 +11,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/sys/printk.h>
 
+#include "media_volume.h"
 #include "mjpeg_player.h"
 #include "ve_usb.h"
 
@@ -22,6 +23,7 @@ int main(void)
 		printk("MJPEG worker init failed: %d\n", ret);
 	}
 	ve_usb_init();
+	(void)media_volume_init();
 
 	printk("Suniv VE video player\n");
 	printk("Commands: ve info | ve reset | ve usb | ve_jpeg list | "

@@ -16,7 +16,8 @@ Allwinner suniv 系列（F1C100s / F1C200s）的驱动示例和应用示例。
 ```text
 zephyr-suniv-examples/
 ├── common/                     # 显示写回哨兵和视频公共辅助
-│   └── video/                  # MP4 读取、视频文件源和 USB 辅助
+│   ├── media/                  # 常驻 FAT 卷挂载、热插拔重新挂载与 USB MSC 共享
+│   └── video/                  # MP4 读取、AVC 样本长度归一化、视频文件源和 USB 辅助
 ├── patches/                    # 示例使用的 Zephyr 补丁系列
 ├── drivers/
 │   ├── spi_nor/                # SPI NOR + flash/spi_id
@@ -72,13 +73,13 @@ python zephyr-suniv-examples/patches/apply.py zephyr status
 | `drivers/watchdog` | 通过 `wdt_test` 启动、喂狗、关闭并验证超时复位 |
 | `drivers/display` | DEBE/TCON0 RGB、P0397BR009（ST7701S）、VSYNC 双缓冲、彩条 |
 | `drivers/audio` | 内部 codec 内置旋律播放 DMA、麦克风到扬声器双向 DMA 回环驱动测试 |
-| `drivers/video` | Evlers Reel / MangoPi R3 / Lichee Nano 上的 VE JPEG/MJPEG 与 MP4/AVC 驱动测试、DEFE 显示及可选 FAT/SD/USB 文件播放 |
+| `drivers/video` | Evlers Reel / MangoPi R3 / Lichee Nano 上的 VE JPEG/MJPEG 与 MP4/AVC 驱动测试、DEFE 显示、可选 FAT/SD/USB 文件播放与 USB MSC 传输 |
 | `drivers/usb_cdc_acm` | USB device 模式、MUSB UDC/PHY、CDC ACM 回环、HS/FS |
 | `drivers/usb_msc` | USB device MSC、专用 4 MiB RAM disk、裸块 fill/CRC/verify |
 | `drivers/usb_hid` | USB device 自定义 HID、64 字节 input/output/feature 报告 |
 | `drivers/usb_host_msc` | USB Host 模式、只读 MSC (BOT/SCSI)、FAT16/FAT32 目录与文件 CRC |
 | `applications/minimal` | UART console、tick、INTC、MMU/cache、shell、reboot |
 | `applications/littlefs` | LittleFS 挂载、读写、持久化 |
-| `applications/audio` | `/SD:`、`/USB:` 或 `/DDR:` 上的 WAV PCM16 播放、codec 音量控制 |
-| [`applications/video_player`](applications/video_player/README.md) | 基于 Zephyr Video M2M 和 minimp4 的 MP4/AVC 播放器，支持暂停、恢复和定位 |
+| `applications/audio` | `/SD:`、`/USB:` 或 `/DDR:` 上的 WAV PCM16 播放、`fs` shell、USB MSC 写入 TF/DDR |
+| [`applications/video_player`](applications/video_player/README.md) | 基于 Zephyr Video M2M 和 minimp4 的 MP4/AVC 播放器，支持暂停、恢复、定位和 USB MSC 传输 |
 | `applications/esp-hosted` | Evlers Reel / MangoPi R3 / Lichee Nano 的 esp-hosted-mcu Wi-Fi（SPI1，ESP32-C3/C6/C5）、板级接线、band/5 GHz（C5） |

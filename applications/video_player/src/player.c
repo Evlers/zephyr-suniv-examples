@@ -68,7 +68,8 @@ static int wait_control(struct timeline *clock, uint64_t pts_us, int32_t *target
 		if (hold) {
 			k_sem_take(&wake, K_FOREVER);
 			if (clock->started) {
-				uint32_t period;
+				uint32_t period = 0;
+
 				clock->edge = screen_edge(&period);
 				clock->resumed = true;
 			}
@@ -127,6 +128,9 @@ static int read_and_submit(struct progress *stats, bool drain)
 			return rc;
 		}
 		stats->pages = packet->pages;
+		if (atomic_get(&stopping)) {
+			return -ECANCELED;
+		}
 	}
 	before = k_cycle_get_32();
 	rc = decoder_submit(packet, &discarded);

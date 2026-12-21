@@ -33,10 +33,9 @@ struct mjpeg_reader {
 /**
  * @brief Open an embedded stream or a file source and start read-ahead.
  *
- * For file paths the required FAT volume is mounted by this call. A failed
- * mount rolls back the FatFs registration and disk reference acquired by
- * this attempt. If opening the file fails after mounting, the mount is
- * released before returning.
+ * For file paths the required FAT volume is acquired from the persistent
+ * media manager and pinned until mjpeg_reader_close(). The volume stays
+ * mounted after the file is closed.
  *
  * @param reader Reader state to initialize.
  * @param job Job describing the embedded stream or path to open.
@@ -45,8 +44,8 @@ struct mjpeg_reader {
  * @retval 0 Source opened.
  * @retval -EINVAL Invalid embedded stream index.
  * @retval -ENOTSUP File system support not built in.
- * @retval -ENODEV USB mass storage device is not ready.
- * @return Other negative errors from mount or file operations.
+ * @retval -ENODEV No media or a different medium is present.
+ * @return Other negative errors from volume or file operations.
  */
 int mjpeg_reader_open(struct mjpeg_reader *reader,
 		      const struct mjpeg_job *job,
@@ -79,15 +78,15 @@ int mjpeg_reader_read(struct mjpeg_reader *reader, uint8_t *dst,
 int mjpeg_reader_rewind(struct mjpeg_reader *reader);
 
 /**
- * @brief Stop read-ahead, close the file and release the mounted volume.
+ * @brief Stop read-ahead, close the file and release the volume reference.
  *
- * Read-ahead is stopped and the file closed before the volume is released.
- * A failed unmount keeps the volume marked mounted so a later open retries.
+ * Read-ahead is stopped and the file closed before the volume reference is
+ * released. The volume itself stays mounted.
  *
  * @param reader Reader to close.
  *
  * @retval 0 Closed successfully or nothing to close.
- * @return First negative error from file close or volume unmount.
+ * @return Negative error from file close.
  */
 int mjpeg_reader_close(struct mjpeg_reader *reader);
 

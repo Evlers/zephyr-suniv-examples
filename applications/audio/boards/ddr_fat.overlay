@@ -8,7 +8,8 @@
  * The 8 MiB memory region at 0x81000000 is well above the Zephyr image
  * (loaded at 0x80000000) on both 32 MiB and 64 MiB suniv parts.  The image
  * linked into .rodata by CMake (AUDIO_DDR_FAT_DIR) is copied here by the
- * application at boot, then mounted read-only as /DDR:.
+ * application at boot, then mounted read-write as /DDR: (read-only
+ * in USB host builds), or exported over USB MSC for PC writes.
  */
 
 / {

@@ -20,7 +20,8 @@ inside this repository.
 ```text
 zephyr-suniv-examples/
 ├── common/                     # shared display write-back guard and video helpers
-│   └── video/                  # MP4 reader, video file source and USB helpers
+│   ├── media/                  # persistent FAT mounts, hot-plug remount and USB MSC sharing
+│   └── video/                  # MP4 reader, AVC sample normalization, video file source and USB helpers
 ├── patches/                    # Zephyr patch series used by the examples
 ├── drivers/
 │   ├── spi_nor/                # SPI NOR + flash/spi_id
@@ -78,13 +79,13 @@ status.
 | `drivers/watchdog` | Start, feed, disable and verify timeout reset with `wdt_test` |
 | `drivers/display` | DEBE/TCON0 RGB, P0397BR009 (ST7701S), VSYNC double buffer, colour bars |
 | `drivers/audio` | internal audio codec melody playback DMA and MIC->speaker bidirectional DMA loopback test |
-| `drivers/video` | VE JPEG/MJPEG and MP4/AVC driver tests with DEFE display on Evlers Reel / MangoPi R3 / Lichee Nano, optional FAT/SD/USB playback |
+| `drivers/video` | VE JPEG/MJPEG and MP4/AVC driver tests with DEFE display on Evlers Reel / MangoPi R3 / Lichee Nano, optional FAT/SD/USB playback and USB MSC transfer |
 | `drivers/usb_cdc_acm` | USB device mode, MUSB UDC/PHY, CDC ACM echo, HS and FS |
 | `drivers/usb_msc` | USB device MSC over a dedicated 4 MiB RAM disk, raw block fill/CRC/verify |
 | `drivers/usb_hid` | USB device vendor-defined HID, 64-byte input/output/feature reports |
 | `drivers/usb_host_msc` | USB host mode, read-only MSC (BOT/SCSI), FAT16/FAT32 list and file CRC |
 | `applications/minimal` | UART console, tick, INTC, MMU/cache, shell, reboot |
 | `applications/littlefs` | LittleFS mount, read/write, persistence |
-| `applications/audio` | WAV PCM16 playback over `/SD:`, `/USB:` or `/DDR:`, codec volume control |
-| [`applications/video_player`](applications/video_player/README.md) | MP4/AVC playback with Zephyr Video M2M and minimp4, pause, resume and seek |
+| `applications/audio` | WAV PCM16 playback over `/SD:`, `/USB:` or `/DDR:`, `fs` shell, USB MSC transfer to TF/DDR |
+| [`applications/video_player`](applications/video_player/README.md) | MP4/AVC playback with Zephyr Video M2M and minimp4, pause, resume, seek, USB MSC transfer |
 | `applications/esp-hosted` | ESP-Hosted-MCU Wi-Fi over SPI1 on Evlers Reel / MangoPi R3 / Lichee Nano (ESP32-C3/C6/C5), board wiring, band/5 GHz (C5) |

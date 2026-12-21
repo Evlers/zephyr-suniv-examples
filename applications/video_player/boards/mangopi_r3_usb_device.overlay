@@ -1,0 +1,18 @@
+/*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Enable the MUSB controller and PHY in device mode for USB MSC sharing on
+ * MangoPi R3.  The controller cannot switch roles at runtime; this example
+ * does not use host mode.  R3 wires J2 VBUS directly to VCCIN and leaves the
+ * ID pin unconnected, so the PHY forces the B-device role.
+ */
+
+&usb_phy {
+	status = "okay";
+};
+
+zephyr_udc0: &usb_otg {
+	status = "okay";
+};
