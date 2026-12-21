@@ -8,11 +8,15 @@
 
 #include <errno.h>
 #include <string.h>
-#include <zephyr/sys/byteorder.h>
+#include <zephyr/device.h>
+#include <zephyr/devicetree.h>
 #include <zephyr/drivers/video/suniv_ve_video.h>
+#include <zephyr/kernel.h>
+#include <zephyr/sys/byteorder.h>
+#include <zephyr/sys/util.h>
 #include "avc_sample.h"
+#include "decoder.h"
 #include "mp4_reader.h"
-#include "player.h"
 
 #define IN              VIDEO_BUF_TYPE_INPUT
 #define OUT             VIDEO_BUF_TYPE_OUTPUT

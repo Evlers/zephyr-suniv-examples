@@ -7,7 +7,9 @@
  */
 
 #include <errno.h>
-#include "player.h"
+#include <zephyr/kernel.h>
+#include "display.h"
+#include "presenter.h"
 
 static struct picture pending;
 static struct display_result outcome;

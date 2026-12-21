@@ -1,10 +1,12 @@
 # MP4 视频播放器
 
-`video_player` 从文件读取 MP4，用 minimp4 分页读取索引，通过 Zephyr Video M2M
-队列送入 AVC 硬件解码器，按视频 PTS 在面板上播放。选择第一条 AVC 轨道，
-忽略音频。支持普通 MP4 的 `avc1`、逐行 8 位 4:2:0、单组 SPS/PPS，以及
-1、2、4 字节 NAL 长度字段。分片 MP4、多组参数集、HEVC、音频与音画同步、
-旋转/编辑列表处理及图形界面不在本示例范围内，详见“支持范围与限制”。
+`video_player` 从文件读取 MP4，通过 zephyr-components 的 MP4 解封装库
+（minimp4 派生）分页读取索引，送入 Zephyr Video M2M 硬件解码器，按视频 PTS
+在面板上播放。选择第一条 AVC 轨道，并在
+板载内部 codec 可用时播放第一条 AAC-LC 音轨，以音频为主时钟进行音画同步。
+支持普通 MP4 的 `avc1`、逐行 8 位 4:2:0、单组 SPS/PPS、1/2/4 字节 NAL
+长度字段，以及简单单段 `edts/elst` 编辑列表。分片 MP4、多组参数集、HEVC、
+多条音轨/字幕及图形界面不在本示例范围内，详见“支持范围与限制”。
 
 ## 目录
 
@@ -12,26 +14,37 @@
 applications/video_player/
 ├── CMakeLists.txt
 ├── Kconfig
-├── prj.conf                  # 默认：FAT/SD + Video M2M，17 MiB AVC 池
+├── prj.conf                  # 默认：FAT/SD + Video M2M、codec DAC、AAC 解码
 ├── usb_host.conf             # 可选：USB Host 文件播放（TF 只读）
 ├── usb_msc.conf              # 可选：USB MSC Device，电脑写入 TF
 ├── decoder.dtsi              # ve_video 设备 overlay
 ├── boards/                   # 板级 overlay/conf
 └── src/
     ├── main.c                # `player` 命令与启动
-    ├── player.c/.h           # 播放、定位、停止与 PTS 时钟
-    ├── decoder.c             # 样本读取/NAL 展开与 Video M2M 解码
-    ├── presenter.c           # 写回/显示任务的异步提交与确认
-    └── display.c             # 面板适配与 direct/wb 显示
+    ├── player.c/.h           # 播放任务、定位、暂停、音画同步与状态
+    ├── audio/                # 音频模块
+    │   ├── audio.c/.h        # 对外门面、生命周期、共享错误与统计汇总
+    │   ├── audio_stream.c/.h # MP4/AAC 解码工作线程与 64 KiB PCM ring
+    │   ├── audio_output.c/.h # codec DAC DMA、暂停静音/淡入淡出与主时钟
+    │   └── audio_internal.h  # 音频模块内部共享接口
+    └── video/                # 视频模块
+        ├── decoder.c/.h      # 样本读取/NAL 展开与 Video M2M 解码
+        ├── display.c/.h      # 面板适配与 direct/wb 显示
+        ├── presenter.c/.h    # 写回/显示任务的异步提交与确认
+        └── picture.h         # 解码画面与显示租约结构
 ```
 
-公共的 MP4 读取、AVC 样本 NAL 长度归一化、文件缓冲和 USB 辅助代码位于
-[common/video](../../common/video)。
+音频模块按“源流生产—PCM ring—codec 输出/时钟”分层；视频模块按解码、显示和
+呈现栅栏分层；`player.c` 只负责串联播放会话与音画时钟。公共的 MP4 读取、
+编辑列表呈现时间换算、AVC 样本 NAL 长度归一化、文件缓冲和 USB 辅助代码位于
+[common/video](../../common/video)；AAC 解码器和 MP4 解封装库分别位于
+`zephyr-components/libs/media/aac` 与 `zephyr-components/libs/media/mp4`。
 
 ## 构建
 
-默认从 FAT16/FAT32 的 TF 卡读取，需要 MP4 解封装库和 Suniv Video M2M 驱动。
-Nano 使用 480×272 RGB666 面板，R3 使用 480×272 RGB565 面板，Reel 使用板载面板。
+默认从 FAT16/FAT32 的 TF 卡读取，需要 MP4 解封装库、AAC 解码库、内部
+codec 音频驱动和 Suniv Video M2M 驱动。Nano 使用 480×272 RGB666 面板，
+R3 使用 480×272 RGB565 面板，Reel 使用板载面板。
 
 ```sh
 west build -p always -b lichee_nano/f1c100s -d build/player-nano \
@@ -39,7 +52,10 @@ west build -p always -b lichee_nano/f1c100s -d build/player-nano \
 ```
 
 切换到带卡槽的 Reel 或 R3 时将板型换为 `evlers_reel/f1c100s` 或
-`mangopi_r3/f1c200s`，分别使用独立构建目录。
+`mangopi_r3/f1c200s`，分别使用独立构建目录。R3 overlay 打开 `&codec` 节点；
+Reel 的板级 devicetree 已使能内部 codec 和扬声器功放，无需额外 overlay。
+Nano 的 devicetree 未使能内部 codec，构建后自动只播放视频轨道，忽略 AAC
+音轨。
 
 Reel 使用 U 盘时，选择 USB Host 配置。通过电池供电，让板上 OTG 升压电路
 为 U 盘提供 VBUS。不要同时在 Type-C 口接外部 VBUS。使用独立串口控制。
@@ -71,13 +87,14 @@ west build -p always -b mangopi_r3/f1c200s -d build/player-r3-usbmsc \
 # boards/evlers_reel_usb_device.overlay。
 ```
 
-设备模式下电脑看到一个可移动磁盘（LUN0，对应 TF 卡 `/SD:`）。复制 MP4 后
-安全弹出/卸载，在串口执行 `usb_msc off`（或拔掉 OTG 线）停止共享并将 `/SD:`
-重新挂载回板端，随后用 `fs ls /SD:` 确认文件并 `player play /SD:/clip.mp4`。
-USB MSC 设备模式共享期间（电脑作为 USB Host 已配置设备时），本地卷处于导出
-状态，`player play` 返回 `-EBUSY`；`usb_msc status` 查看状态，`usb_msc on`
-重新开启共享。执行 `fs` shell 命令期间，后台线程会暂缓自动卸载或导出，命令
-结束后再继续。切换 USB 角色需要重新构建。
+需要从电脑传文件时先在串口执行 `usb_msc on` 开启共享，电脑出现一个可移动
+磁盘（LUN0，对应 TF 卡 `/SD:`）。复制 MP4 后安全弹出/卸载，再执行
+`usb_msc off` 停止共享并将 `/SD:` 重新挂载回板端，随后用 `fs ls /SD:` 确认
+文件并 `player play /SD:/clip.mp4`。USB MSC 设备模式共享期间（电脑作为 USB
+Host 已配置设备时），本地卷处于导出状态，`player play` 返回 `-EBUSY`；
+`usb_msc status` 查看状态，`usb_msc on` / `usb_msc off` 切换共享。执行 `fs`
+shell 命令期间，后台线程会暂缓自动卸载或导出，命令结束后再继续。切换 USB
+角色需要重新构建。
 
 ## Reel 竖屏片源
 
@@ -87,9 +104,10 @@ USB MSC 设备模式共享期间（电脑作为 USB Host 已配置设备时）�
 解码耗时和存储带宽限制。
 
 ```sh
-ffmpeg -n -i input.mp4 -map 0:v:0 -an \
+ffmpeg -n -i input.mp4 -map 0:v:0 -map 0:a:0? \
     -vf "scale=480:800:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=480:800:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=60" \
     -c:v libx264 -preset veryfast -profile:v main -level:v 3.2 -pix_fmt yuv420p -crf 26 \
+    -c:a aac -ar 48000 -ac 2 -b:a 128k \
     -x264-params "bframes=1:b-pyramid=none:b-adapt=0:ref=1:aud=1:keyint=60:scenecut=0:slices=50:sliced-threads=0:weightp=0:weightb=0" \
     -movflags +faststart reel.mp4
 ```
@@ -110,9 +128,15 @@ player stop
 player play /SD:/clip.mp4 2000
 ```
 
-- `play` 异步启动。可选位置和 `seek` 的单位均为毫秒。定位到不晚于请求时间的
-  同步样本，从那里重新播放。暂停时请求定位，恢复后生效。播放中再次启动返回
-  `-EBUSY`。停止后等 `status` 显示 `idle` 再打开文件。
+- `play` 异步启动。可选位置和 `seek` 的单位均为毫秒。定位先按编辑列表把
+  影片呈现时间换算为轨道时间戳，再选择不晚于该时间戳的同步样本，从那里重新
+  播放；音频从该同步样本经编辑列表映射后的呈现时间开始。含 B 帧时同步帧的
+  实际呈现时间可能与请求时间有少量偏移。暂停时请求定位，恢复后生效。播放中
+  再次启动返回 `-EBUSY`。停止后等 `status` 显示 `idle` 再打开文件。
+- 暂停时先让已提交的音频 DMA 块播完，再以约 1 ms 淡出切到静音块继续供给
+  codec DMA，不关闭 DAC 或重配音频通道；恢复时在块边界淡入并从 PCM ring
+  继续播放，暂停期间媒体时钟不前进。视频正常结束时若音频尚未播完，会保持
+  最后一帧直到音频播完，再返回 `state=idle result=0`。
 - USB Host 构建可用 `player usb` 查询设备，`player play /USB:/clip.mp4` 播放。
 - `fs ls /` 列出卷，`fs ls /SD:` 或 `fs ls /USB:` 浏览文件，`fs cat`
   读取文件；默认/设备构建的 `/SD:` 可读写，USB Host 构建的 `/SD:` 与 `/USB:`
@@ -120,12 +144,27 @@ player play /SD:/clip.mp4 2000
 - USB MSC 设备构建提供 `usb_msc on | off | status` 控制共享与本地重新挂载。
 - `status` 显示状态、返回值、已显示帧数、总样本数、定位起点 `first`、尺寸、
   显示路径和统计。正常播完为 `state=idle result=0`，主动停止通常返回
-  `-ECANCELED`。`position_ms` 使用轨道原始 PTS，未套用 MP4 编辑列表。
-  `discarded` 在同一播放任务内累计 IDR 处被丢弃的待显示帧；定位会重新打开
-  解码流，但此前已显示和丢弃的计数仍保留。未定位且正常播完时
+  `-ECANCELED`。`position_ms` 和 `duration_ms` 使用应用编辑列表后的影片呈现
+  时间。`discarded` 在同一播放任务内累计 IDR 处被丢弃的待显示帧；定位会重新
+  打开解码流，但此前已显示和丢弃的计数仍保留。未定位且正常播完时
   `frames + discarded` 应等于 `samples`。`frames`、`fps`、`max_interval_us`、
   `fence_us` 和各阶段平均耗时用于分析播放与显示性能；各统计不可直接相加
   估算帧率。
+- 播放 AAC 音轨时额外输出一行 `audio=...`：采样率、声道数、已解码 AAC 帧数、
+  已完成 DMA 块数、补静音次数 `underruns`、平均每帧解码耗时 `decode_us` 和
+  锁存的 `error`。`av_sync` 行给出每帧显示确认后音频时钟与视频帧呈现时间的
+  平均/最大绝对误差（微秒）。显示只能对齐到 VSYNC，因此误差包含约半个刷新
+  周期的量化抖动。
+- `CONFIG_AUDIO_CODEC_SHELL=y` 可在播放中通过 shell 调节内部 codec，无需停止
+  播放（设备名可用 `device list` 确认）：
+
+```text
+codec set_prop codec@1c23c00 volume all 30
+codec set_prop codec@1c23c00 volume all 80
+codec set_prop codec@1c23c00 mute all 1
+codec set_prop codec@1c23c00 mute all 0
+```
+
 - 只改容器不能消除色度预测偏差；对梯度较大的受控素材，建议按宏块行切片，
   参见[驱动示例的片源制作说明](../../drivers/video/README.md)。
 
@@ -133,18 +172,32 @@ player play /SD:/clip.mp4 2000
 
 - 容器与解封装：经典非分片、未加密 MP4；最多 4 条轨道、8 个 `mdat` 区间，
   每条轨道单组 sample description。拒绝 `moof`/`mvex` 分片、`stz2` 紧凑样本表、
-  `encv`/`enca` 加密条目。不解析 `elst` 编辑列表，只使用轨道原始 DTS/PTS；
-  不应用 `tkhd` 旋转矩阵，旋转过的片源需先转码为正向画面。
-- 视频码流：只选择 `avc1` 轨道，解码器支持逐行 8 位 4:2:0 的 Baseline、Main
-  和 High 子集；隔行、自定义缩放矩阵等不接受（完整范围见
-  [zephyr-suniv 的驱动说明](https://github.com/Evlers/zephyr-suniv/blob/main/drivers/video/README.zh-CN.md)）。
+  `encv`/`enca` 加密条目。支持单段简单 `edts/elst` 编辑列表（累计空编辑延迟、
+  单个非空编辑、速率 1.0）；多段非空编辑或非单位速率返回 `-ENOTSUP`。编辑
+  列表用于把原始 PTS 映射到影片呈现时间，并用于音轨起点对齐；不应用 `tkhd`
+  旋转矩阵，旋转过的片源需先转码为正向画面。
+- 视频码流：只选择第一条 `avc1` 轨道，解码器支持逐行 8 位 4:2:0 的 Baseline、
+  Main 和 High 子集；隔行、自定义缩放矩阵等不接受（完整范围见
+  [zephyr-suniv 的驱动说明](https://github.com/Evlers/zephyr-suniv/blob/main/doc/video/README.zh-CN.md)）。
   只取 avcC 中第一组 SPS/PPS，出现第二组返回 `-ENOTSUP`；NAL 长度支持 1、2、
   4 字节，3 字节拒绝。可见尺寸不超过 1920×1088 且宽高为偶数；每个访问单元至少
   含一个类型 1 或 5 的切片 NAL。HEVC、AV1、VP9 和 MPEG-4 Part 2 均不支持。
-- 音频、字幕与附加轨道被忽略，不实现音画同步。MJPEG/JPEG 播放不在本示例内；
-  MP4 内的 JPEG 轨道也不支持。
+- 音频码流：只选择第一条 `mp4a`/AAC 轨道，解码 MP4 原始 AAC-LC 访问单元
+  （AudioSpecificConfig，AOT 2，1024 样本/帧，单声道或立体声）。支持采样率
+  8k / 11.025k / 12k / 16k / 22.05k / 24k / 32k / 44.1k / 48k / 88.2k / 96k；
+  不做重采样，须同时被 AAC 解码器和内部 codec DAC 支持（7350/64000 Hz 由
+  codec DAC 拒绝，176.4k/192k 超出 AAC-LC 解码器范围）。HE-AAC/SBR/PS、
+  AAC-Main、5.1 等多声道及 7.35k/64k 等不支持的配置返回错误。内部 codec
+  输出 16-bit PCM；板子没有可用内部 codec 时忽略音轨，退回纯视频时钟播放。
+  字幕和其他附加轨道忽略，MJPEG/JPEG 播放不在本示例内。
+- 音画同步：音频工作线程用独立 MP4 解封装上下文、AAC 解码器和 64 KiB PCM
+  ring 后台预解码；`tx_done` 回调把 PCM 块顺序送入 codec 的两个 DMA 槽。
+  DMA 启动后音频时钟为时钟主，视频帧按音频时间戳对齐到最近的 VSYNC 换帧
+  点。音频数据暂缺时插入静音并增加 `underrun`，播放结束前等待音频 DMA 排空。
+  音频起始前预填 ring；因存储抖动或调度延迟导致的解码不足由 ring 吸收。
 - 单帧压缩数据及展开为 4 字节 NAL 长度后的数据均不得超过
-  `CONFIG_VIDEO_MP4_SAMPLE_KIB`；超限或畸形样本终止本次播放。
+  `CONFIG_VIDEO_MP4_SAMPLE_KIB`；超限或畸形样本终止本次播放。AAC 访问单元
+  上限为 8 KiB，超限同样终止播放。
 - 显示：按比例适配并居中到面板，缩放尺寸由整数除法计算；矩形外区域不由
   播放器绘制。写回路径使用面板大小的双 XRGB 缓冲，源与目标的面积阈值见下文。
   大尺寸强缩放是否选择直显/写回只基于面积启发式，不测量实际带宽。
@@ -167,6 +220,15 @@ player play /SD:/clip.mp4 2000
 - `CONFIG_VIDEO_PLAYER_PIPELINE=y` 让写回与解码并行，增加 4 KiB 栈和少量同步
   对象。直显始终等到换帧确认后才复用旧帧。关闭并行后写回与解码仍可工作，
   但每帧同步等待；`CONFIG_VIDEO_PLAYER_WRITEBACK=n` 时构建为固定直显。
+- 默认启用 `CONFIG_AUDIO`、`CONFIG_AUDIO_CODEC`、`CONFIG_AUDIO_CODEC_SHELL`
+  和 `CONFIG_AAC_DECODER`；有内部 codec 节点的板子同时启用 `CONFIG_CODEC_SUNIV`。
+  音频路径使用固定内存：AAC 解码器状态与临时缓冲约 39 KiB、64 KiB PCM ring、
+  24 KiB 音频解封装工作区、约 28 KiB 读写/待发缓冲，以及 8 KiB 音频工作线程栈。
+- `CONFIG_SYS_CLOCK_TICKS_PER_SEC=1000` 提供 1 ms 调度粒度，用于把视频提交
+  安排在目标 VSYNC 之前；降低 tick 频率会增大同步抖动。
+- 视频读取线程和音频解码线程会同时读同一 FAT 卷，因此启用
+  `CONFIG_FS_FATFS_LFN_MODE_STACK=y` 和 `CONFIG_FS_FATFS_REENTRANT=y`；
+  LFN 工作缓冲放在调用栈上，FatFs 为每个卷提供互斥锁。
 - `CONFIG_FS_FATFS_READ_ONLY=y` 不是本示例的必需配置：播放器只用 `FS_O_READ`
   打开文件，不执行写入或创建；`/SD:` 默认需要支持 `fs` shell 和 USB MSC
   写入，USB Host 构建通过挂载只读标志限制本地写入。需要底层 FatFs 也裁剪

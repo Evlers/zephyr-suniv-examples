@@ -25,6 +25,10 @@
 	status = "okay";
 };
 
+&codec {
+	status = "okay";
+};
+
 &display {
 	status = "okay";
 	pinctrl-0 = <&lcd_rgb565_pins>;

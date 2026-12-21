@@ -9,8 +9,8 @@ Evlers Reel / MangoPi R3 的独立 WAV 音乐播放示例，不依赖 LVGL 或�
 
 USB 控制器在同一固件中只能二选一：`usb_host.conf` 选择 Host 角色读取 U 盘，
 此时 `/SD:`（以及 `/DDR:`）为只读；`usb_msc.conf` 选择 Device MSC 角色，
-把 `/SD:`（启用 DDR bench 时还包括 `/DDR:`）导出给电脑写入资源文件，停止共享后
-板端重新读写挂载。
+执行 `usb_msc on` 后把 `/SD:`（启用 DDR bench 时还包括 `/DDR:`）导出给电脑
+写入资源文件，执行 `usb_msc off` 停止共享后板端重新读写挂载。
 
 Zephyr v4.5 没有内建 WAV/MP3 解码库，本示例自带轻量 RIFF/WAVE 头解析
 （`src/wav.c`），只接受 16-bit PCM mono/stereo。suniv 内部 codec DAC 硬件
@@ -80,15 +80,16 @@ west build -p always -b mangopi_r3/f1c200s \
     -DAUDIO_DDR_FAT_DIR=$PWD/build/audio-ddr-wavs
 ```
 
-设备模式下电脑看到可移动磁盘：LUN0 为 TF 卡（`/SD:`），构建了 DDR bench 时
-LUN1 为 DDR 内存盘（`/DDR:`）。直接用电脑复制 WAV 文件到对应盘，安全弹出/
-卸载后在串口执行 `usb_msc off`（或拔掉 OTG 线）即可停止共享并把卷重新以
-读写方式挂载回板端，随后用 `fs ls /SD:` / `fs ls /DDR:` 和 `audio play`
-测试新文件。USB MSC 设备模式共享期间（电脑作为 USB Host 已配置设备时），
-本地卷处于导出状态，`audio play` 会返回 `-EBUSY`；`usb_msc status` 查看状态，
-`usb_msc on` 可重新开启共享。PC 连接期间插入或更换 TF 卡时，后台线程会重新
-探测介质并更新导出的 LUN。执行 `fs` shell 命令期间，后台线程会暂缓自动卸载
-或导出，命令结束后再继续。USB Host（`usb_host.conf`）与 USB Device MSC
+需要从电脑写入文件时先在串口执行 `usb_msc on` 开启共享；电脑看到可移动
+磁盘：LUN0 为 TF 卡（`/SD:`），构建了 DDR bench 时 LUN1 为 DDR 内存盘
+（`/DDR:`）。直接用电脑复制 WAV 文件到对应盘，安全弹出/卸载后在串口执行
+`usb_msc off` 停止共享并把卷重新以读写方式挂载回板端，随后用
+`fs ls /SD:` / `fs ls /DDR:` 和 `audio play` 测试新文件。USB MSC 设备模式
+共享期间（电脑作为 USB Host 已配置设备时），本地卷处于导出状态，
+`audio play` 会返回 `-EBUSY`；`usb_msc status` 查看状态，`usb_msc on` /
+`usb_msc off` 切换共享。PC 连接期间插入或更换 TF 卡时，后台线程会重新探测
+介质并更新导出的 LUN。执行 `fs` shell 命令期间，后台线程会暂缓自动卸载或
+导出，命令结束后再继续。USB Host（`usb_host.conf`）与 USB Device MSC
 （`usb_msc.conf`）不能同时启用。
 
 ## 命令
@@ -100,8 +101,8 @@ audio stop                             # 停止并等待 worker 收尾（最长 
 fs ls /                                # 列出已挂载卷（SD:、USB:、DDR:）
 fs ls /SD:                             # 用 Zephyr fs shell 浏览卷内文件
 usb_msc status                         # USB MSC 设备模式：共享状态与卷状态
-usb_msc off                            # 停止共享并重新本地挂载（unplug 也可）
-usb_msc on                             # 重新开启共享
+usb_msc on                             # 开启共享，电脑可访问导出的卷
+usb_msc off                            # 停止共享并重新本地挂载
 ```
 
 `usb_msc` 命令只在 `usb_msc.conf` 构建中提供；默认和 USB Host 构建没有该命令。

@@ -136,13 +136,14 @@ west build -p always -b mangopi_r3/f1c200s \
 ```
 
 `usb_msc.conf` 启用 USB Device MSC、SDHC/SDMMC、FAT 文件系统与 `fs` shell。
-电脑看到一个可移动磁盘（LUN0，TF 卡 `/SD:`），可直接复制 MP4/MJPEG 资源；
-安全弹出/卸载后在串口执行 `usb_msc off`（或拔掉 OTG 线）停止共享并重新
-挂载 `/SD:`，再用 `fs ls /SD:` 和 `ve_mjpeg file /SD:/...` 或
-`ve_mp4 play /SD:/...` 测试。USB MSC 设备模式共享期间（电脑作为 USB Host 已
-配置设备时），本地卷处于导出状态，文件播放返回 `-EBUSY`；`usb_msc status` /
-`usb_msc on` 查询和重新开启共享。执行 `fs` shell 命令期间，后台线程会暂缓自动
-卸载或导出，命令结束后再继续。
+需要从电脑传文件时先在串口执行 `usb_msc on` 开启共享，电脑看到一个可移动
+磁盘（LUN0，TF 卡 `/SD:`），可直接复制 MP4/MJPEG 资源；安全弹出/卸载后执行
+`usb_msc off` 停止共享并重新挂载 `/SD:`，再用 `fs ls /SD:` 和
+`ve_mjpeg file /SD:/...` 或 `ve_mp4 play /SD:/...` 测试。USB MSC 设备模式
+共享期间（电脑作为 USB Host 已配置设备时），本地卷处于导出状态，文件播放
+返回 `-EBUSY`；`usb_msc status` 查看状态，`usb_msc on` / `usb_msc off` 切换
+共享。执行 `fs` shell 命令期间，后台线程会暂缓自动卸载或导出，命令结束后
+再继续。
 
 ### MP4 文件播放
 

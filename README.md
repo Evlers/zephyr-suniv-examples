@@ -21,7 +21,7 @@ inside this repository.
 zephyr-suniv-examples/
 ├── common/                     # shared display write-back guard and video helpers
 │   ├── media/                  # persistent FAT mounts, hot-plug remount and USB MSC sharing
-│   └── video/                  # MP4 reader, AVC sample normalization, video file source and USB helpers
+│   └── video/                  # MP4 reader and time mapping, AVC sample normalization, file source and USB helpers
 ├── patches/                    # Zephyr patch series used by the examples
 ├── drivers/
 │   ├── spi_nor/                # SPI NOR + flash/spi_id
@@ -44,7 +44,7 @@ zephyr-suniv-examples/
     ├── minimal/                # minimal console, shell, reboot
     ├── littlefs/               # LittleFS on SPI NOR
     ├── audio/                  # WAV playback over /SD:, /USB: or /DDR:
-    ├── video_player/           # MP4/AVC playback with Zephyr Video M2M and minimp4, pause, resume and seek
+    ├── video_player/           # MP4 AVC/AAC playback with audio-master sync, pause, resume and seek
     └── esp-hosted/             # ESP-Hosted-MCU Wi-Fi over SPI1
 ```
 
@@ -87,5 +87,5 @@ status.
 | `applications/minimal` | UART console, tick, INTC, MMU/cache, shell, reboot |
 | `applications/littlefs` | LittleFS mount, read/write, persistence |
 | `applications/audio` | WAV PCM16 playback over `/SD:`, `/USB:` or `/DDR:`, `fs` shell, USB MSC transfer to TF/DDR |
-| [`applications/video_player`](applications/video_player/README.md) | MP4/AVC playback with Zephyr Video M2M and minimp4, pause, resume, seek, USB MSC transfer |
+| [`applications/video_player`](applications/video_player/README.md) | MP4 AVC/AAC playback with Zephyr Video M2M and audio-master sync, pause, resume, seek, USB MSC transfer |
 | `applications/esp-hosted` | ESP-Hosted-MCU Wi-Fi over SPI1 on Evlers Reel / MangoPi R3 / Lichee Nano (ESP32-C3/C6/C5), board wiring, band/5 GHz (C5) |

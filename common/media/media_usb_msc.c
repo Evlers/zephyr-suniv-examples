@@ -209,12 +209,7 @@ int media_usb_msc_init(void)
 		return ret;
 	}
 
-	atomic_set(&usb_device_enabled, 1);
-	ret = usbd_enable(&media_usbd);
-	if (ret != 0) {
-		atomic_clear(&usb_device_enabled);
-	}
-	return ret;
+	return 0;
 }
 
 #if defined(CONFIG_SHELL)

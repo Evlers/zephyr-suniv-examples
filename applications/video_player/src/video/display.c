@@ -7,9 +7,12 @@
  */
 
 #include <errno.h>
+#include <zephyr/device.h>
+#include <zephyr/devicetree.h>
 #include <zephyr/drivers/display.h>
 #include <zephyr/drivers/display/suniv_display.h>
-#include "player.h"
+#include <zephyr/sys/util.h>
+#include "display.h"
 
 #define PANEL   DT_CHOSEN(zephyr_display)
 #define PANEL_W DT_PROP(PANEL, width)

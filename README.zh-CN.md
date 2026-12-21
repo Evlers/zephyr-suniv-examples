@@ -17,7 +17,7 @@ Allwinner suniv 系列（F1C100s / F1C200s）的驱动示例和应用示例。
 zephyr-suniv-examples/
 ├── common/                     # 显示写回哨兵和视频公共辅助
 │   ├── media/                  # 常驻 FAT 卷挂载、热插拔重新挂载与 USB MSC 共享
-│   └── video/                  # MP4 读取、AVC 样本长度归一化、视频文件源和 USB 辅助
+│   └── video/                  # MP4 读取与呈现时间换算、AVC 样本长度归一化、视频文件源和 USB 辅助
 ├── patches/                    # 示例使用的 Zephyr 补丁系列
 ├── drivers/
 │   ├── spi_nor/                # SPI NOR + flash/spi_id
@@ -40,7 +40,7 @@ zephyr-suniv-examples/
     ├── minimal/                # 最小系统、console、shell、reboot
     ├── littlefs/               # SPI NOR 上的 LittleFS
     ├── audio/                  # /SD:、/USB: 或 /DDR: 上的 WAV 播放
-    ├── video_player/           # 基于 Zephyr Video M2M 和 minimp4 的 MP4/AVC 播放器，支持暂停、恢复和定位
+    ├── video_player/           # MP4 AVC/AAC 播放器，支持音频主时钟同步、暂停、恢复和定位
     └── esp-hosted/             # ESP-Hosted-MCU Wi-Fi（SPI1）
 ```
 
@@ -81,5 +81,5 @@ python zephyr-suniv-examples/patches/apply.py zephyr status
 | `applications/minimal` | UART console、tick、INTC、MMU/cache、shell、reboot |
 | `applications/littlefs` | LittleFS 挂载、读写、持久化 |
 | `applications/audio` | `/SD:`、`/USB:` 或 `/DDR:` 上的 WAV PCM16 播放、`fs` shell、USB MSC 写入 TF/DDR |
-| [`applications/video_player`](applications/video_player/README.md) | 基于 Zephyr Video M2M 和 minimp4 的 MP4/AVC 播放器，支持暂停、恢复、定位和 USB MSC 传输 |
+| [`applications/video_player`](applications/video_player/README.md) | MP4 AVC/AAC 播放器，支持音频主时钟同步、暂停、恢复、定位和 USB MSC 传输 |
 | `applications/esp-hosted` | Evlers Reel / MangoPi R3 / Lichee Nano 的 esp-hosted-mcu Wi-Fi（SPI1，ESP32-C3/C6/C5）、板级接线、band/5 GHz（C5） |

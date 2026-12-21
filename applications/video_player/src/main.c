@@ -105,6 +105,19 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 			    (uint32_t)(s.decode_us / s.frames), (uint32_t)(s.display_us / s.frames),
 			    (uint32_t)(s.stall_us / s.frames));
 	}
+	if (s.audio_rate) {
+		shell_print(sh,
+			    "audio=%uHz %uch aac_frames=%u dma_blocks=%u underruns=%u decode_us=%u error=%d",
+			    s.audio_rate, s.audio_channels, s.audio_frames, s.audio_blocks,
+			    s.audio_underruns,
+			    s.audio_frames ? (uint32_t)(s.audio_decode_us / s.audio_frames) : 0,
+			    s.audio_error);
+	}
+	if (s.av_sync_frames) {
+		shell_print(sh, "av_sync avg_us=%u max_us=%u frames=%u",
+			    (uint32_t)(s.av_sync_abs_us / s.av_sync_frames), s.av_sync_max_us,
+			    s.av_sync_frames);
+	}
 	return 0;
 }
 
@@ -133,6 +146,6 @@ int main(void)
 {
 	ve_usb_init();
 	(void)media_volume_init();
-	printk("MP4/AVC player ready. Run player play /SD:/clip.mp4\n");
+	printk("MP4 AVC/AAC player ready. Run player play /SD:/clip.mp4\n");
 	return 0;
 }
