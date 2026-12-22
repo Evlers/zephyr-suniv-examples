@@ -9,7 +9,7 @@
 #ifndef AUDIO_WAV_H_
 #define AUDIO_WAV_H_
 
-#include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include <zephyr/fs/fs.h>
@@ -31,8 +31,8 @@ struct wav_info {
  * (0xFFFFFFFF) is clamped to the real file size; a finite data chunk that
  * extends past EOF is rejected as truncated.
  *
- * @param file  Open file; the stream position is left unspecified.
- * @param info  Parsed format and PCM payload location.
+ * @param[in,out] file Open file. The final stream position is unspecified.
+ * @param[out] info Parsed format and PCM payload location.
  *
  * @retval 0        Success.
  * @retval -ENOTSUP Not PCM16 mono/stereo or invalid extensible sub-format.
@@ -43,13 +43,16 @@ struct wav_info {
 int wav_parse(struct fs_file_t *file, struct wav_info *info);
 
 /**
- * @brief Check whether the suniv codec DAC supports a sample rate.
+ * @brief Read an exact byte count from a WAV header or payload.
  *
- * @param sample_rate Sample rate in Hz.
+ * @param[in,out] file Open file advanced by the bytes read.
+ * @param[out] buf Destination with space for len bytes.
+ * @param len Required byte count.
  *
- * @retval true  The codec driver supports this rate.
- * @retval false The rate is not in the supported set.
+ * @retval 0 All bytes were read.
+ * @retval -EIO The file ended early.
+ * @return Other negative filesystem error.
  */
-bool wav_rate_supported(uint32_t sample_rate);
+int wav_read_exact(struct fs_file_t *file, void *buf, size_t len);
 
 #endif /* AUDIO_WAV_H_ */

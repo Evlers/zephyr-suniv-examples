@@ -9,6 +9,10 @@ add_subdirectory(../../common/media media)
 
 target_sources(app PRIVATE
 	src/main.c
+	src/shell.c
+	src/player.c
+	src/source.c
+	src/pcm_output.c
 	src/wav.c
 )
 

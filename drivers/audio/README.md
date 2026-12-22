@@ -29,8 +29,13 @@ codec set_prop codec@1c23c00 mute all 0
 
 - `music` 和 `loopback` 会在 shell 线程中阻塞到指定时长，结束后自动停止
   DMA 和功放；播放期间不能从同一 shell 再输入命令，先设置音量再播放。
-- `volume` 范围 0..100，映射到 `DAC_MIXER_CTRL[5:0]` 的 0..63；上电默认
-  50%。
+- `volume` 范围 0..100，映射到 `DAC_MIXER_CTRL[5:0]` 的 0..63；上电默认由
+  `CONFIG_CODEC_SUNIV_DEFAULT_VOLUME` 决定（默认 50）。
+- DAC 数字衰减由 `CONFIG_CODEC_SUNIV_DAC_DVOL` 配置（0..63，默认 0 即 0 dB，
+  63 约 -73 dB）。ADC 输入增益和 MIC boost 由
+  `CONFIG_CODEC_SUNIV_ADC_INPUT_GAIN`（默认 4）和
+  `CONFIG_CODEC_SUNIV_MIC_BOOST_GAIN`（默认 3）配置，MIC boost 使能由
+  `CONFIG_CODEC_SUNIV_MIC_BOOST`（默认 y）控制。
 - 功放 NS4150B 使用 PE12/PA_EN，高有效；驱动在启停时处理延时和静音。
 - `loopback` 需要麦克风输入；`stats` 打印 TX/RX、underrun/overrun、错误
   计数和录音峰值。

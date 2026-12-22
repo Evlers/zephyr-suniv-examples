@@ -18,6 +18,20 @@ Zephyr v4.5 没有内建 WAV/MP3 解码库，本示例自带轻量 RIFF/WAVE 头
 数据不经过任何转换直接送 DAC（bit-exact，适合做内部 codec 音质测试）。
 MP3 需另接第三方解码器（如 Helix/minimp3），当前不支持。
 
+## 代码结构
+
+| 文件 | 职责 |
+|---|---|
+| `src/main.c` | 初始化存储，确认 codec 就绪，打印启动提示 |
+| `src/shell.c` | 解析 `audio play`、`stop` 和 `status`，输出状态 |
+| `src/player.c` | 串行处理播放请求，管理停止、资源释放和结果统计 |
+| `src/source.c` | 准备可选 DDR 镜像，持有卷和文件，按块读取、循环及补零 |
+| `src/wav.c` | 解析 RIFF/WAVE 头，校验 PCM 格式和数据范围 |
+| `src/pcm_output.c` | 管理 PCM 环形缓冲、codec、DMA 回调和末尾排空 |
+
+USB Host、设备端 MSC 和卷挂载由 [common/media](../../common/media) 统一管理。
+播放器只在文件打开期间持有卷引用。PCM 输出通过读取回调获取数据，不依赖文件系统。
+
 ## 构建
 
 ### Evlers Reel — USB OTG U 盘
@@ -143,20 +157,24 @@ codec set_prop codec@1c23c00 mute all 1       # 静音
 codec set_prop codec@1c23c00 mute all 0       # 取消静音
 ```
 
-- 音量范围为 `0..100`，驱动上电默认 `50`；修改立即生效，`audio play` 不会
-  重置已设置的音量或静音状态。
+- 音量范围为 `0..100`，驱动上电默认 `50`（`CONFIG_CODEC_SUNIV_DEFAULT_VOLUME`）；
+  修改立即生效，`audio play` 不会重置已设置的音量或静音状态。
 - 重启/复位后恢复驱动默认音量 `50`。
+- DAC 数字衰减由 `CONFIG_CODEC_SUNIV_DAC_DVOL` 配置（0..63，默认 0 即 0 dB，
+  每步约 1.16 dB，63 约 -73 dB）。数字衰减会要求更大的模拟 HP 音量，低音量下
+  底噪更明显，因此默认保持 0。
 - `codec` shell 在 codec 启动后也可调整，无需停止播放。
 
 ## 说明
 
-- 存储 IO 与 DMA 消费通过 8×4 KB 环形缓冲解耦；worker 线程负责打开/解析
-  WAV 并持续补给 ring，codec `tx_done` 回调（系统工作队列，非 ISR）取块调用
-  `audio_codec_write()`，空档补静音并计 underrun。
-- 开播前先预填 ring，再配置并启动 codec、提交首两块启动 DMA，避免开头
-  underrun；`audio play` 在 worker 线程异步执行并立即返回，播放中
-  `audio stop` / `audio status` 仍可用；每个文件按自身采样率/声道重新配置
-  codec，不做重采样。
+- 播放线程把 WAV 数据直接读入 Zephyr 环形缓冲（8 × 4 KiB）。每次读取完成后
+  一起发布数据和末块标志。文件读取期间不持有输出锁。
+- 预填完成或读到末块时启动 codec，先提交两个 DMA 块。系统工作队列中的
+  `tx_done` 回调继续补块。存储供数不及时以静音维持输出，累计欠载次数。
+  缓冲已满或等待排空时，播放线程通过条件变量等待 DMA 进展、停止或错误通知。
+- `audio play` 提交请求后立即返回。每个文件按自身采样率和声道配置 codec，
+  不做重采样。`audio stop` 请求停止并等待清理，超时后可用 `audio status`
+  查看是否已回到 `idle`。
 - 卷由公共媒体模块常驻挂载，播放只打开/关闭文件并持有卷引用，结束不会卸载
   卷。`/SD:` 和 `/DDR:` 默认读写，USB Host 配置下只读；USB MSC 设备模式下
   共享给电脑期间本地卷卸载，停止共享或拔出 USB 后同步并重新挂载。后台线程
@@ -170,14 +188,14 @@ codec set_prop codec@1c23c00 mute all 0       # 取消静音
   0；`driver: tx_underrun / tx_err` 在自然播完时会各 +2/+1（尾部 DMA 停止后
   FIFO 欠载标志），属于收尾统计，不是中途断流。
 - 播放结束打印 `done`、`stopped` 或 `failed` 及毫秒数、块数和错误计数；
-  读取、TX 提交或停止的首个错误保留到 `last_result`（`done`/`stopped` 为 0，
+  读取、TX 提交、DMA 回调或停止的首个错误保留到 `last_result`（`done`/`stopped` 为 0，
   失败为负错误码）。失败后可重新执行 `audio play`。
 
 ## 支持的 WAV 格式
 
 本示例不是通用 WAV 播放器，只支持 **16-bit PCM** WAV（suniv 内部 codec DAC
 硬件只接受 16-bit 数据）。24-bit、32-bit PCM、32-bit float 以及压缩 WAV 均不支持，
-`audio play` 会返回 `-ENOTSUP`（错误码 `-134`），请先转换为 16-bit PCM：
+播放线程会将 `last_result` 设为 `-ENOTSUP`（错误码 `-134`），请先转换为 16-bit PCM：
 
 - PCM（format tag 1，或 0xFFFE 且完整子格式 GUID 为 PCM）、16-bit、单声道或
   双声道；

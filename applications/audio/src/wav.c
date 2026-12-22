@@ -30,7 +30,7 @@ static const uint8_t wav_pcm_subformat[16] = {
 	0x80U, 0x00U, 0x00U, 0xaaU, 0x00U, 0x38U, 0x9bU, 0x71U,
 };
 
-static int wav_read_exact(struct fs_file_t *file, void *buf, size_t len)
+int wav_read_exact(struct fs_file_t *file, void *buf, size_t len)
 {
 	uint8_t *p = buf;
 	size_t got = 0U;
@@ -175,26 +175,4 @@ int wav_parse(struct fs_file_t *file, struct wav_info *info)
 	}
 
 	return 0;
-}
-
-bool wav_rate_supported(uint32_t sample_rate)
-{
-	switch (sample_rate) {
-	case 8000:
-	case 11025:
-	case 12000:
-	case 16000:
-	case 22050:
-	case 24000:
-	case 32000:
-	case 44100:
-	case 48000:
-	case 88200:
-	case 96000:
-	case 176400:
-	case 192000:
-		return true;
-	default:
-		return false;
-	}
 }
