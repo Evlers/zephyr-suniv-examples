@@ -21,7 +21,7 @@
 #include "presenter.h"
 #include "video_file.h"
 
-LOG_MODULE_REGISTER(video_player);
+LOG_MODULE_REGISTER(video_app);
 
 static K_MUTEX_DEFINE(lock);
 static K_SEM_DEFINE(job, 0, 1);

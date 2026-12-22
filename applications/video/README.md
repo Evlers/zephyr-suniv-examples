@@ -1,6 +1,6 @@
-# MP4 视频播放器
+# video — MP4 命令行播放器
 
-`video_player` 从文件读取 MP4，通过 zephyr-components 的 MP4 解封装库
+`video` 从文件读取 MP4，通过 zephyr-components 的 MP4 解封装库
 （minimp4 派生）分页读取索引，送入 Zephyr Video M2M 硬件解码器，按视频 PTS
 在面板上播放。选择第一条 AVC 轨道，并在
 板载内部 codec 可用时播放第一条 AAC-LC 音轨，以音频为主时钟进行音画同步。
@@ -11,7 +11,7 @@
 ## 目录
 
 ```text
-applications/video_player/
+applications/video/
 ├── CMakeLists.txt
 ├── Kconfig
 ├── prj.conf                  # 默认：FAT/SD + Video M2M、codec DAC、AAC 解码
@@ -20,7 +20,7 @@ applications/video_player/
 ├── decoder.dtsi              # ve_video 设备 overlay
 ├── boards/                   # 板级 overlay/conf
 └── src/
-    ├── main.c                # `player` 命令与启动
+    ├── main.c                # `video` 命令与启动
     ├── player.c/.h           # 播放任务、定位、暂停、音画同步与状态
     ├── audio/                # 音频模块
     │   ├── audio.c/.h        # 对外门面、生命周期、共享错误与统计汇总
@@ -48,8 +48,8 @@ codec 音频驱动和 Suniv Video M2M 驱动。Nano 使用 480×272 RGB666 面�
 R3 使用 480×272 RGB565 面板，Reel 使用板载面板。
 
 ```sh
-west build -p always -b lichee_nano/f1c100s -d build/player-nano \
-    zephyr-suniv-examples/applications/video_player
+west build -p always -b lichee_nano/f1c100s -d build/video-app-nano \
+    zephyr-suniv-examples/applications/video
 ```
 
 切换到带卡槽的 Reel 或 R3 时将板型换为 `evlers_reel/f1c100s` 或
@@ -64,8 +64,8 @@ Reel 启动后先拔掉电脑数据线，执行 `usb on`，接入 OTG 转接头�
 等到 `/USB: mounted` 后再播放。用 `usb` 查看升压、Host、MSC 和挂载状态。
 
 ```sh
-west build -p always -b evlers_reel/f1c100s -d build/player-reel-usb \
-    zephyr-suniv-examples/applications/video_player -- \
+west build -p always -b evlers_reel/f1c100s -d build/video-app-reel-usb \
+    zephyr-suniv-examples/applications/video -- \
     -DEXTRA_CONF_FILE=usb_host.conf \
     -DEXTRA_DTC_OVERLAY_FILE=boards/evlers_reel_usb_host.overlay
 ```
@@ -81,8 +81,8 @@ TF 卡时选择 USB MSC Device 配置（与 USB Host 二选一）：
 
 ```sh
 # MangoPi R3
-west build -p always -b mangopi_r3/f1c200s -d build/player-r3-usbmsc \
-    zephyr-suniv-examples/applications/video_player -- \
+west build -p always -b mangopi_r3/f1c200s -d build/video-app-r3-usbmsc \
+    zephyr-suniv-examples/applications/video -- \
     -DEXTRA_CONF_FILE=usb_msc.conf \
     -DEXTRA_DTC_OVERLAY_FILE=boards/mangopi_r3_usb_device.overlay
 
@@ -93,8 +93,8 @@ west build -p always -b mangopi_r3/f1c200s -d build/player-r3-usbmsc \
 需要从电脑传文件时先在串口执行 `usb_msc on` 开启共享，电脑出现一个可移动
 磁盘（LUN0，对应 TF 卡 `/SD:`）。复制 MP4 后安全弹出/卸载，再执行
 `usb_msc off` 停止共享并将 `/SD:` 重新挂载回板端，随后用 `fs ls /SD:` 确认
-文件并 `player play /SD:/clip.mp4`。USB MSC 设备模式共享期间（电脑作为 USB
-Host 已配置设备时），本地卷处于导出状态，`player play` 返回 `-EBUSY`；
+文件并 `video play /SD:/clip.mp4`。USB MSC 设备模式共享期间（电脑作为 USB
+Host 已配置设备时），本地卷处于导出状态，`video play` 返回 `-EBUSY`；
 `usb_msc status` 查看状态，`usb_msc on` / `usb_msc off` 切换共享。执行 `fs`
 shell 命令期间，后台线程会暂缓自动卸载或导出，命令结束后再继续。切换 USB
 角色需要重新构建。
@@ -121,14 +121,18 @@ ffmpeg -n -i input.mp4 -map 0:v:0 -map 0:a:0? \
 
 ## 用法
 
+在 Shell 中执行 `video -h` 查看播放命令。应用使用 `video` 作为根命令，
+请保持 Zephyr 的 `CONFIG_VIDEO_SHELL` 关闭，避免与同名驱动命令冲突。
+[VE 驱动示例](../../drivers/video/README.md) 单独构建，使用 `ve_mp4` 等命令。
+
 ```text
-player play /SD:/clip.mp4
-player status
-player pause
-player seek 2000
-player resume
-player stop
-player play /SD:/clip.mp4 2000
+video play /SD:/clip.mp4
+video status
+video pause
+video seek 2000
+video resume
+video stop
+video play /SD:/clip.mp4 2000
 ```
 
 - `play` 异步启动。可选位置和 `seek` 的单位均为毫秒。定位先按编辑列表把
@@ -137,20 +141,20 @@ player play /SD:/clip.mp4 2000
   恢复重叠数据。若请求落在视频起始空白段内，则从请求位置运行时间轴，直到
   第一帧到时才上屏。编辑范围外的画面不会上屏。含 B 帧时同步帧的
   实际呈现时间可能与请求时间有少量偏移。暂停时请求定位，恢复后生效。播放中
-  再次启动返回 `-EBUSY`。停止后等 `status` 显示 `idle` 再打开文件。
+  再次启动返回 `-EBUSY`。停止后等 `video status` 显示 `idle` 再打开文件。
 - 暂停时先让已提交的音频 DMA 块播完，再以约 1 ms 淡出切到静音块继续供给
   codec DMA，不关闭 DAC 或重配音频通道；恢复时在块边界淡入并从 PCM ring
   继续播放，暂停期间媒体时钟不前进。视频正常结束时若音频尚未播完，会保持
   最后一帧直到音频播完，再返回 `state=idle result=0`。
 - USB Host 构建用 `usb on` 启动，`usb` 或 `usb status` 查询状态，
-  `player play /USB:/clip.mp4` 播放。先执行 `player stop`，再用 `usb off`
+  `video play /USB:/clip.mp4` 播放。先执行 `video stop`，再用 `usb off`
   卸载 U 盘并停止 Host。U 盘占用时返回 `-EBUSY`。Reel 会释放升压，接回电脑前
   确认 `otg=off`。R3 的直供 VBUS 保持通电。
 - `fs ls /` 列出卷，`fs ls /SD:` 或 `fs ls /USB:` 浏览文件，`fs cat`
   读取文件；默认/设备构建的 `/SD:` 可读写，USB Host 构建的 `/SD:` 与 `/USB:`
   为只读挂载，写入、创建和删除返回 `-EROFS`。
 - USB MSC 设备构建提供 `usb_msc on | off | status` 控制共享与本地重新挂载。
-- `status` 显示状态、返回值、已显示帧数、总样本数、定位起点 `first`、尺寸、
+- `video status` 显示状态、返回值、已显示帧数、总样本数、定位起点 `first`、尺寸、
   显示路径和统计。正常播完为 `state=idle result=0`，主动停止通常返回
   `-ECANCELED`。`position_ms` 和 `duration_ms` 使用应用编辑列表后的影片呈现
   时间。`discarded` 在同一播放任务内累计 IDR 处被丢弃的待显示帧；定位会重新

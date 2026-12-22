@@ -13,6 +13,10 @@
 #include "media_volume.h"
 #include "player.h"
 
+#if defined(CONFIG_VIDEO_SHELL)
+#error "Disable CONFIG_VIDEO_SHELL to reserve the video command for MP4 playback"
+#endif
+
 static int32_t position(const char *s)
 {
 	char *end;
@@ -31,7 +35,7 @@ static int cmd_play(const struct shell *sh, size_t argc, char **argv)
 	if (argc == 3U) {
 		ms = position(argv[2]);
 		if (ms < 0) {
-			shell_error(sh, "usage: player play <path> [ms]");
+			shell_error(sh, "usage: video play <path> [ms]");
 			return -EINVAL;
 		}
 	}
@@ -61,7 +65,7 @@ static int cmd_seek(const struct shell *sh, size_t argc, char **argv)
 	int32_t ms = position(argv[1]);
 
 	if (ms < 0) {
-		shell_error(sh, "usage: player seek <ms>");
+		shell_error(sh, "usage: video seek <ms>");
 		return -EINVAL;
 	}
 	return player_control(PLAYER_SEEK, ms);
@@ -125,7 +129,7 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 }
 
 SHELL_STATIC_SUBCMD_SET_CREATE(
-	player_cmds,
+	video_cmds,
 	SHELL_CMD_ARG(play, NULL, "Play MP4: play <path> [ms]", cmd_play, 2, 1),
 	SHELL_CMD(pause, NULL, "Pause playback", cmd_pause),
 	SHELL_CMD(resume, NULL, "Resume playback", cmd_resume),
@@ -134,11 +138,11 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 	SHELL_CMD(status, NULL, "Show playback state and statistics", cmd_status),
 	SHELL_SUBCMD_SET_END);
 
-SHELL_CMD_REGISTER(player, &player_cmds, "MP4/AVC video player", NULL);
+SHELL_CMD_REGISTER(video, &video_cmds, "MP4 AVC/AAC playback", NULL);
 
 int main(void)
 {
 	(void)media_volume_init();
-	printk("MP4 AVC/AAC player ready. Run player play /SD:/clip.mp4\n");
+	printk("MP4 AVC/AAC ready. Run video play /SD:/clip.mp4\n");
 	return 0;
 }
