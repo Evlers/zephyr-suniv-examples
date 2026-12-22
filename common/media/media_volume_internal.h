@@ -36,14 +36,7 @@
 #define MEDIA_HAS_USB 0
 #endif
 
-#if MEDIA_HAS_FATFS && DT_NODE_EXISTS(DT_NODELABEL(ddr_fat_disk)) &&                         \
-	DT_NODE_EXISTS(DT_NODELABEL(ddr_fat_mem))
-#define MEDIA_HAS_DDR 1
-#else
-#define MEDIA_HAS_DDR 0
-#endif
-
-#if MEDIA_HAS_SD || MEDIA_HAS_USB || MEDIA_HAS_DDR
+#if MEDIA_HAS_SD || MEDIA_HAS_USB
 #define MEDIA_ACTIVE 1
 #else
 #define MEDIA_ACTIVE 0
@@ -53,14 +46,10 @@
 #error "USB device MSC and USB host MSC are mutually exclusive"
 #endif
 
-#if MEDIA_ACTIVE && IS_ENABLED(CONFIG_USBD_MSC_CLASS)
+#if MEDIA_HAS_SD && IS_ENABLED(CONFIG_USBD_MSC_CLASS)
 #define MEDIA_USB_DEVICE 1
 #else
 #define MEDIA_USB_DEVICE 0
-#endif
-
-#if MEDIA_USB_DEVICE && ((MEDIA_HAS_SD + MEDIA_HAS_DDR) > CONFIG_USBD_MSC_LUNS_PER_INSTANCE)
-#error "CONFIG_USBD_MSC_LUNS_PER_INSTANCE must cover the exported volumes"
 #endif
 
 #if MEDIA_HAS_USB

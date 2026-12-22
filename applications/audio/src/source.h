@@ -25,15 +25,6 @@ struct audio_source {
 };
 
 /**
- * @brief Prepare optional DDR storage before starting the volume manager.
- *
- * @retval 0 Storage initialized.
- * @retval -EFBIG The DDR image exceeds its reserved region.
- * @return Other negative volume manager error.
- */
-int audio_storage_init(void);
-
-/**
  * @brief Pin a volume, open a WAV file and position it at the PCM data.
  *
  * @param[out] source Reader to initialize. Close it once on success.

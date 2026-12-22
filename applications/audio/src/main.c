@@ -8,12 +8,12 @@
 
 #include <zephyr/sys/printk.h>
 
+#include "media_volume.h"
 #include "pcm_output.h"
-#include "source.h"
 
 int main(void)
 {
-	int ret = audio_storage_init();
+	int ret = media_volume_init();
 
 	if (ret != 0) {
 		printk("audio: storage initialization failed (%d)\n", ret);
@@ -24,7 +24,7 @@ int main(void)
 		return -ENODEV;
 	}
 
-	printk("audio: WAV (PCM16) playback from /SD:, /USB: or /DDR:\n");
-	printk("Commands: audio play <path> [loop] | stop | status; fs ls /SD: | /USB: | /DDR:\n");
+	printk("audio: WAV (PCM16) playback from /SD: or /USB:\n");
+	printk("Commands: audio play <path> [loop] | stop | status; fs ls /SD: | /USB:\n");
 	return 0;
 }

@@ -29,35 +29,10 @@ typedef int media_usb_msc_translation_unit_t;
 #include <zephyr/shell/shell.h>
 #endif
 
-struct media_export_disk {
-	struct disk_info disk;
-	enum media_volume_id id;
-};
-
-static struct media_export_disk export_disks[] = {
-#if MEDIA_HAS_SD
-	{
-		.disk = {.name = "MSD0"},
-		.id = MEDIA_VOLUME_SD,
-	},
-#endif
-#if MEDIA_HAS_DDR
-	{
-		.disk = {.name = "MSD1"},
-		.id = MEDIA_VOLUME_DDR,
-	},
-#endif
-};
-
 static K_MUTEX_DEFINE(usb_control_lock);
 static atomic_t usb_device_enabled;
 static atomic_t usb_host_attached;
 static atomic_t usb_disabling;
-
-static struct media_export_disk *media_export_disk(struct disk_info *disk)
-{
-	return CONTAINER_OF(disk, struct media_export_disk, disk);
-}
 
 static int media_export_init(struct disk_info *disk)
 {
@@ -67,29 +42,35 @@ static int media_export_init(struct disk_info *disk)
 
 static int media_export_status(struct disk_info *disk)
 {
-	return media_volume_export_status(media_export_disk(disk)->id);
+	ARG_UNUSED(disk);
+
+	return media_volume_export_status(MEDIA_VOLUME_SD);
 }
 
 static int media_export_read(struct disk_info *disk, uint8_t *data_buf, uint32_t start_sector,
 			     uint32_t num_sector)
 {
-	return media_volume_export_read(media_export_disk(disk)->id, data_buf, start_sector,
-					num_sector);
+	ARG_UNUSED(disk);
+
+	return media_volume_export_read(MEDIA_VOLUME_SD, data_buf, start_sector, num_sector);
 }
 
 static int media_export_write(struct disk_info *disk, const uint8_t *data_buf,
 			      uint32_t start_sector, uint32_t num_sector)
 {
-	return media_volume_export_write(media_export_disk(disk)->id, data_buf, start_sector,
-					 num_sector);
+	ARG_UNUSED(disk);
+
+	return media_volume_export_write(MEDIA_VOLUME_SD, data_buf, start_sector, num_sector);
 }
 
 static int media_export_ioctl(struct disk_info *disk, uint8_t cmd, void *buff)
 {
+	ARG_UNUSED(disk);
+
 	if (cmd == DISK_IOCTL_CTRL_INIT || cmd == DISK_IOCTL_CTRL_DEINIT) {
 		return 0;
 	}
-	return media_volume_export_ioctl(media_export_disk(disk)->id, cmd, buff);
+	return media_volume_export_ioctl(MEDIA_VOLUME_SD, cmd, buff);
 }
 
 static const struct disk_operations media_export_ops = {
@@ -110,12 +91,12 @@ USBD_DESC_CONFIG_DEFINE(media_hs_cfg_desc, "High Speed");
 USBD_CONFIGURATION_DEFINE(media_fs_config, 0, 100, &media_fs_cfg_desc);
 USBD_CONFIGURATION_DEFINE(media_hs_config, 0, 100, &media_hs_cfg_desc);
 
-#if MEDIA_HAS_SD
+static struct disk_info export_disk = {
+	.name = "MSD0",
+	.ops = &media_export_ops,
+};
+
 USBD_DEFINE_MSC_LUN(lun0_sd, "MSD0", "Evlers", "Suniv Media SD", "1.00");
-#endif
-#if MEDIA_HAS_DDR
-USBD_DEFINE_MSC_LUN(lun1_ddr, "MSD1", "Evlers", "Suniv Media DDR", "1.00");
-#endif
 
 bool media_usb_msc_active(void)
 {
@@ -147,14 +128,10 @@ int media_usb_msc_init(void)
 {
 	int ret;
 
-	for (size_t i = 0; i < ARRAY_SIZE(export_disks); i++) {
-		export_disks[i].disk.ops = &media_export_ops;
-		ret = disk_access_register(&export_disks[i].disk);
-		if (ret != 0) {
-			printk("media: cannot register %s export disk: %d\n",
-			       export_disks[i].disk.name, ret);
-			return ret;
-		}
+	ret = disk_access_register(&export_disk);
+	if (ret != 0) {
+		printk("media: cannot register SD export disk: %d\n", ret);
+		return ret;
 	}
 
 	ret = usbd_add_descriptor(&media_usbd, &media_lang);
@@ -213,18 +190,6 @@ int media_usb_msc_init(void)
 }
 
 #if defined(CONFIG_SHELL)
-static const char *media_export_mount_point(enum media_volume_id id)
-{
-	switch (id) {
-	case MEDIA_VOLUME_SD:
-		return "/SD:";
-	case MEDIA_VOLUME_DDR:
-		return "/DDR:";
-	default:
-		return "?";
-	}
-}
-
 static int cmd_usb_msc_on(const struct shell *sh, size_t argc, char **argv)
 {
 	int ret;
@@ -308,31 +273,26 @@ static int cmd_usb_msc_off(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_usb_msc_status(const struct shell *sh, size_t argc, char **argv)
 {
+	bool mounted;
+	bool exported;
+	bool ready;
+	bool read_only;
+	const char *state;
+
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
 
 	shell_print(sh, "usb_msc: %s, host %s",
 		    atomic_get(&usb_device_enabled) != 0 ? "enabled" : "disabled",
 		    atomic_get(&usb_host_attached) != 0 ? "attached" : "detached");
-	for (size_t i = 0; i < ARRAY_SIZE(export_disks); i++) {
-		struct media_export_disk *d = &export_disks[i];
-		bool mounted;
-		bool exported;
-		bool ready;
-		bool read_only;
-		const char *state;
-
-		media_volume_get_status(d->id, &mounted, &exported, &ready, &read_only);
-		if (exported && ready) {
-			state = "exported";
-		} else if (exported) {
-			state = "export pending";
-		} else {
-			state = mounted ? "mounted" : "unmounted";
-		}
-		shell_print(sh, "  %s %s, %s", media_export_mount_point(d->id), state,
-			    read_only ? "ro" : "rw");
+	media_volume_get_status(MEDIA_VOLUME_SD, &mounted, &exported, &ready, &read_only);
+	if (exported) {
+		state = ready ? "exported" : "export pending";
+	} else {
+		state = mounted ? "mounted" : "unmounted";
 	}
+	shell_print(sh, "  /SD: %s, %s", state, read_only ? "ro" : "rw");
+
 	return 0;
 }
 

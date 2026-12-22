@@ -39,7 +39,7 @@ zephyr-suniv-examples/
 └── applications/
     ├── minimal/                # 最小系统、console、shell、reboot
     ├── littlefs/               # SPI NOR 上的 LittleFS
-    ├── audio/                  # /SD:、/USB: 或 /DDR: 上的 WAV 播放
+    ├── audio/                  # /SD: 或 /USB: 上的 WAV 播放
     ├── video_player/           # MP4 AVC/AAC 播放器，支持音频主时钟同步、暂停、恢复和定位
     └── esp-hosted/             # ESP-Hosted-MCU Wi-Fi（SPI1）
 ```
@@ -80,6 +80,6 @@ python zephyr-suniv-examples/patches/apply.py zephyr status
 | `drivers/usb_host_msc` | USB Host 模式、只读 MSC (BOT/SCSI)、FAT16/FAT32 目录与文件 CRC |
 | `applications/minimal` | UART console、tick、INTC、MMU/cache、shell、reboot |
 | `applications/littlefs` | LittleFS 挂载、读写、持久化 |
-| `applications/audio` | `/SD:`、`/USB:` 或 `/DDR:` 上的 WAV PCM16 播放、`fs` shell、USB MSC 写入 TF/DDR |
+| `applications/audio` | `/SD:` 或 `/USB:` 上的 WAV PCM16 播放、`fs` shell、USB MSC 写入 TF |
 | [`applications/video_player`](applications/video_player/README.md) | MP4 AVC/AAC 播放器，支持音频主时钟同步、暂停、恢复、定位和 USB MSC 传输 |
 | `applications/esp-hosted` | Evlers Reel / MangoPi R3 / Lichee Nano 的 esp-hosted-mcu Wi-Fi（SPI1，ESP32-C3/C6/C5）、板级接线、band/5 GHz（C5） |

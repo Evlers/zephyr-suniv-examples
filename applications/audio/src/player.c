@@ -26,9 +26,8 @@ int audio_player_play(const char *path, bool loop)
 {
 	size_t len;
 
-	if (path == NULL || (strncmp(path, "/SD:", 4U) != 0 &&
-			     strncmp(path, "/USB:", 5U) != 0 &&
-			     strncmp(path, "/DDR:", 5U) != 0)) {
+	if (path == NULL || (strncmp(path, "/SD:/", 5U) != 0 &&
+			     strncmp(path, "/USB:/", 6U) != 0)) {
 		return -EINVAL;
 	}
 	len = strlen(path);

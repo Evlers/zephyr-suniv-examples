@@ -93,13 +93,6 @@ static struct media_volume volumes[] = {
 		.id = MEDIA_VOLUME_USB,
 	},
 #endif
-#if MEDIA_HAS_DDR
-	{
-		.disk = "DDR",
-		.mount_point = "/DDR:",
-		.id = MEDIA_VOLUME_DDR,
-	},
-#endif
 };
 
 static K_MUTEX_DEFINE(init_lock);
@@ -204,17 +197,7 @@ static bool sd_slot_probe(void)
 #if MEDIA_USB_DEVICE
 static bool volume_is_exportable(const struct media_volume *v)
 {
-#if MEDIA_HAS_SD
-	if (v->id == MEDIA_VOLUME_SD) {
-		return true;
-	}
-#endif
-#if MEDIA_HAS_DDR
-	if (v->id == MEDIA_VOLUME_DDR) {
-		return true;
-	}
-#endif
-	return false;
+	return v->id == MEDIA_VOLUME_SD;
 }
 #endif
 
@@ -247,7 +230,6 @@ static bool path_uses_known_volume(const char *path)
 	static const char *const prefixes[] = {
 		"/SD:",
 		"/USB:",
-		"/DDR:",
 	};
 
 	for (size_t i = 0; i < ARRAY_SIZE(prefixes); i++) {
@@ -367,8 +349,6 @@ static int volume_check_locked(struct media_volume *v)
 		return info.media_id == v->media_id ? 0 : -ENODEV;
 	}
 #endif
-	case MEDIA_VOLUME_DDR:
-		return 0;
 	default:
 		return -EINVAL;
 	}
@@ -520,34 +500,18 @@ static void volume_export_stop_locked(struct media_volume *v)
 	}
 	v->exported = false;
 	v->export_ready = false;
-#if MEDIA_HAS_SD
 	v->identity_valid = false;
-#endif
 }
 
 static int volume_export_check_locked(struct media_volume *v)
 {
-	if (!v->exported || !v->export_ready || !v->export_ref) {
+	if (!v->exported || !v->export_ready || !v->export_ref ||
+	    disk_access_status(v->disk) != DISK_STATUS_OK) {
 		return -ENODEV;
 	}
-#if MEDIA_HAS_SD
-	if (v->id == MEDIA_VOLUME_SD) {
-		int ret;
 
-		if (disk_access_status(v->disk) != DISK_STATUS_OK) {
-			return -ENODEV;
-		}
-		/* Verify that the card still answers commands. Do not compare
-		 * sector 0 contents: a PC may legitimately write or format the
-		 * exported card while it is shared.
-		 */
-		ret = disk_access_read(v->disk, sd_probe, 0U, 1U);
-		if (ret != 0) {
-			return ret;
-		}
-	}
-#endif
-	return 0;
+	/* A PC can change sector zero while sharing. Only check for a response. */
+	return disk_access_read(v->disk, sd_probe, 0U, 1U);
 }
 
 static int volume_export_start_locked(struct media_volume *v)
@@ -581,18 +545,13 @@ static int volume_export_start_locked(struct media_volume *v)
 	v->exported = true;
 	v->export_ready = false;
 
-#if MEDIA_HAS_SD
-	if (v->id == MEDIA_VOLUME_SD) {
-		ret = disk_access_read(v->disk, sd_probe, 0U, 1U);
-		if (ret != 0) {
-			volume_export_stop_locked(v);
-			return ret;
-		}
-		memcpy(v->identity, sd_probe, sizeof(v->identity));
-		v->identity_valid = true;
+	ret = disk_access_read(v->disk, sd_probe, 0U, 1U);
+	if (ret != 0) {
+		volume_export_stop_locked(v);
+		return ret;
 	}
-#endif
-	/* The DDR ramdisk is ready as soon as its disk reference is held. */
+	memcpy(v->identity, sd_probe, sizeof(v->identity));
+	v->identity_valid = true;
 	v->export_ready = true;
 	v->stale = false;
 	v->backoff_ms = MEDIA_RETRY_MIN_MS;

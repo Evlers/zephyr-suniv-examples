@@ -7,47 +7,10 @@
 #include <errno.h>
 #include <string.h>
 
-#include <zephyr/devicetree.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/util.h>
 
 #include "source.h"
-
-#if defined(CONFIG_FILE_SYSTEM) && defined(CONFIG_FAT_FILESYSTEM_ELM) && \
-	DT_NODE_EXISTS(DT_NODELABEL(ddr_fat_disk)) && \
-	DT_NODE_EXISTS(DT_NODELABEL(ddr_fat_mem))
-extern const uint8_t ddr_fat_image_start[];
-extern const uint8_t ddr_fat_image_end[];
-
-static int audio_ddr_fat_init(void)
-{
-	uintptr_t dst = (uintptr_t)DT_REG_ADDR(DT_NODELABEL(ddr_fat_mem));
-	size_t region = (size_t)DT_REG_SIZE(DT_NODELABEL(ddr_fat_mem));
-	size_t len = (size_t)(ddr_fat_image_end - ddr_fat_image_start);
-
-	if (len > region) {
-		printk("audio: DDR FAT image too large (%u > %u)\n",
-		       (unsigned int)len, (unsigned int)region);
-		return -EFBIG;
-	}
-	memcpy((void *)dst, ddr_fat_image_start, len);
-	printk("audio: DDR FAT image %u bytes @ 0x%08x\n", (unsigned int)len,
-	       (unsigned int)dst);
-	return 0;
-}
-#else
-static int audio_ddr_fat_init(void)
-{
-	return 0;
-}
-#endif
-
-int audio_storage_init(void)
-{
-	int ret = audio_ddr_fat_init();
-
-	return ret != 0 ? ret : media_volume_init();
-}
 
 int audio_source_close(struct audio_source *source)
 {

@@ -72,7 +72,7 @@ west build -p always -b evlers_reel/f1c100s -d build/player-reel-usb \
 
 R3 自动启动 Host，使用 `boards/mangopi_r3_usb_host.overlay`，需为板子和
 U 盘提供合适的 5 V 电源。U 盘支持 FAT16/FAT32/exFAT，逻辑扇区 512 字节。
-选择 USB Host 角色时不支持 TF/DDR 写入：`/SD:` 与 `/USB:` 卷都以只读标志
+选择 USB Host 角色时，`/SD:` 与 `/USB:` 卷都以只读标志
 常驻挂载，`fs` 写操作返回 `-EROFS`。`CONFIG_FILE_SYSTEM_SHELL=y` 提供 `fs`
 命令浏览卷，后台线程在拔卡或更换 U 盘后自动卸载旧挂载并重新挂载。
 

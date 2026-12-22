@@ -30,7 +30,7 @@ struct audio_status {
 /**
  * @brief Queue one asynchronous WAV playback request.
  *
- * @param path Absolute path on SD, USB or DDR storage. Copied before return.
+ * @param path Absolute path on SD or USB storage. Copied before return.
  * @param loop True to restart at the beginning of the PCM payload.
  *
  * @retval 0 Request accepted. The worker publishes the result on completion.

@@ -1,22 +1,15 @@
 # audio
 
 Evlers Reel / MangoPi R3 的独立 WAV 音乐播放示例，不依赖 LVGL 或显示栈。
-从 FAT 卷读取 16-bit PCM WAV，经内部 suniv codec DAC 播放：
+支持 16-bit PCM 单声道和双声道 WAV。播放线程从 FAT 卷读取 PCM，交给内部
+codec 通过 DMA 输出。其他音频格式请先转换为 PCM16 WAV。
 
-- `/SD:`：TF/SD 卡（MangoPi R3 等有卡槽的板子），默认读写；
-- `/USB:`：USB OTG 主机 U 盘（Evlers Reel，需 `usb_host.conf` + overlay）；
-- `/DDR:`：可选的 DDR 内存盘，bench 测试用（无卡、无 U 盘时，见下文），默认读写。
+| 存储方式 | 路径 | 用法 |
+|---|---|---|
+| TF 卡 | `/SD:` | 默认本地读写。USB MSC 设备模式可将卡共享给电脑 |
+| U 盘 | `/USB:` | USB Host 模式只读，TF 卡也以只读方式挂载 |
 
-USB 控制器在同一固件中只能二选一：`usb_host.conf` 选择 Host 角色读取 U 盘，
-此时 `/SD:`（以及 `/DDR:`）为只读；`usb_msc.conf` 选择 Device MSC 角色，
-执行 `usb_msc on` 后把 `/SD:`（启用 DDR bench 时还包括 `/DDR:`）导出给电脑
-写入资源文件，执行 `usb_msc off` 停止共享后板端重新读写挂载。
-
-Zephyr v4.5 没有内建 WAV/MP3 解码库，本示例自带轻量 RIFF/WAVE 头解析
-（`src/wav.c`），只接受 16-bit PCM mono/stereo。suniv 内部 codec DAC 硬件
-只支持 16-bit 数据，本示例不做 24/32-bit 或 float 到 16-bit 的转换；PCM
-数据不经过任何转换直接送 DAC（bit-exact，适合做内部 codec 音质测试）。
-MP3 需另接第三方解码器（如 Helix/minimp3），当前不支持。
+USB Host 和 USB MSC 设备模式使用同一个控制器，构建时选择其中一种。
 
 ## 代码结构
 
@@ -25,7 +18,7 @@ MP3 需另接第三方解码器（如 Helix/minimp3），当前不支持。
 | `src/main.c` | 初始化存储，确认 codec 就绪，打印启动提示 |
 | `src/shell.c` | 解析 `audio play`、`stop` 和 `status`，输出状态 |
 | `src/player.c` | 串行处理播放请求，管理停止、资源释放和结果统计 |
-| `src/source.c` | 准备可选 DDR 镜像，持有卷和文件，按块读取、循环及补零 |
+| `src/source.c` | 持有卷和文件，按块读取、循环及补零 |
 | `src/wav.c` | 解析 RIFF/WAVE 头，校验 PCM 格式和数据范围 |
 | `src/pcm_output.c` | 管理 PCM 环形缓冲、codec、DMA 回调和末尾排空 |
 
@@ -46,7 +39,7 @@ west build -p always -b evlers_reel/f1c100s \
 
 `usb_host.conf` 打开 USB host（MUSB 主机控制器 + `USBH_MSC_CLASS` +
 `USBH_MSC_DISK`）和 BQ24259 OTG 升压；自定义卷表为 `SD,USB`。Host 角色下
-不支持 TF/DDR 写入：`/SD:` 与 `/USB:` 都以只读标志常驻挂载，`fs` shell 的
+`/SD:` 与 `/USB:` 都以只读标志常驻挂载，`fs` shell 的
 写操作返回 `-EROFS`。U 盘移除后后台线程会卸载旧挂载，重新识别后自动挂载
 新盘。必须电池供电且 Type-C 口不能有外部 VBUS；U 盘走 Type-C OTG 转接头，
 串口走独立的 CH343。支持 512 B 扇区的 FAT16/FAT32/exFAT。
@@ -90,7 +83,7 @@ west build -p always -b mangopi_r3/f1c200s \
 disabled）：MangoPi R3 的模拟输出 OUT-/OUT+/HPCOM 在 P1 排针 16–18 脚，板载
 PAM8403 功放不需要使能脚，因此 overlay 不设 `amp-gpios`。
 
-### USB MSC Device — 电脑写入 /SD: 与 /DDR:
+### USB MSC Device — 电脑写入 TF 卡
 
 ```sh
 # MangoPi R3，导出 TF 卡 /SD:
@@ -104,28 +97,12 @@ west build -p always -b mangopi_r3/f1c200s \
 # boards/evlers_reel_usb_device.overlay。
 ```
 
-带 DDR bench 时可同时导出 `/SD:` 和 `/DDR:`：
+在串口执行 `usb_msc on`，电脑会看到 TF 卡对应的可移动磁盘。将 WAV 文件复制到
+卡中，在电脑上安全弹出后执行 `usb_msc off`。等待 `usb_msc status` 显示
+`/SD: mounted, rw`，再用 `fs ls /SD:/` 和 `audio play /SD:/TEST.WAV` 播放。
 
-```sh
-west build -p always -b mangopi_r3/f1c200s \
-    -d build/mangopi-r3-audio-ddr-usbmsc \
-    zephyr-suniv-examples/applications/audio -- \
-    -DEXTRA_CONF_FILE="usb_msc.conf;ddr_fat.conf" \
-    -DEXTRA_DTC_OVERLAY_FILE="boards/mangopi_r3_usb_device.overlay;boards/ddr_fat.overlay" \
-    -DAUDIO_DDR_FAT_DIR=$PWD/build/audio-ddr-wavs
-```
-
-需要从电脑写入文件时先在串口执行 `usb_msc on` 开启共享；电脑看到可移动
-磁盘：LUN0 为 TF 卡（`/SD:`），构建了 DDR bench 时 LUN1 为 DDR 内存盘
-（`/DDR:`）。直接用电脑复制 WAV 文件到对应盘，安全弹出/卸载后在串口执行
-`usb_msc off` 停止共享并把卷重新以读写方式挂载回板端，随后用
-`fs ls /SD:` / `fs ls /DDR:` 和 `audio play` 测试新文件。USB MSC 设备模式
-共享期间（电脑作为 USB Host 已配置设备时），本地卷处于导出状态，
-`audio play` 会返回 `-EBUSY`；`usb_msc status` 查看状态，`usb_msc on` /
-`usb_msc off` 切换共享。PC 连接期间插入或更换 TF 卡时，后台线程会重新探测
-介质并更新导出的 LUN。执行 `fs` shell 命令期间，后台线程会暂缓自动卸载或
-导出，命令结束后再继续。USB Host（`usb_host.conf`）与 USB Device MSC
-（`usb_msc.conf`）不能同时启用。
+电脑访问卡时，本地播放器无法打开该卷。共享期间插入或更换 TF 卡时，后台线程
+会重新探测介质。执行 `fs` 命令期间会暂缓自动卸载和导出。
 
 ## 命令
 
@@ -134,7 +111,7 @@ audio play <path> [loop]               # 异步开始播放，如 audio play /SD
 audio status                           # 当前文件、last_result 与 app/driver 计数器
 audio stop                             # 停止并等待 worker 收尾（最长 3 s）
 usb on | off | status                  # 开启、关闭或查询 USB Host
-fs ls /                                # 列出已挂载卷（SD:、USB:、DDR:）
+fs ls /                                # 列出已挂载卷（SD:、USB:）
 fs ls /SD:                             # 用 Zephyr fs shell 浏览卷内文件
 usb_msc status                         # USB MSC 设备模式：共享状态与卷状态
 usb_msc on                             # 开启共享，电脑可访问导出的卷
@@ -176,7 +153,7 @@ codec set_prop codec@1c23c00 mute all 0       # 取消静音
   不做重采样。`audio stop` 请求停止并等待清理，超时后可用 `audio status`
   查看是否已回到 `idle`。
 - 卷由公共媒体模块常驻挂载，播放只打开/关闭文件并持有卷引用，结束不会卸载
-  卷。`/SD:` 和 `/DDR:` 默认读写，USB Host 配置下只读；USB MSC 设备模式下
+  卷。`/SD:` 默认读写，USB Host 配置下只读；USB MSC 设备模式下
   共享给电脑期间本地卷卸载，停止共享或拔出 USB 后同步并重新挂载。后台线程
   定期校验介质并处理拔卡、U 盘移除/更换后的卸载与重新挂载。
   预读/播放中遇到文件提前 EOF 或声明数据长度超过文件大小按截断
@@ -193,9 +170,7 @@ codec set_prop codec@1c23c00 mute all 0       # 取消静音
 
 ## 支持的 WAV 格式
 
-本示例不是通用 WAV 播放器，只支持 **16-bit PCM** WAV（suniv 内部 codec DAC
-硬件只接受 16-bit 数据）。24-bit、32-bit PCM、32-bit float 以及压缩 WAV 均不支持，
-播放线程会将 `last_result` 设为 `-ENOTSUP`（错误码 `-134`），请先转换为 16-bit PCM：
+播放线程遇到不支持的格式时会将 `last_result` 设为 `-ENOTSUP`。
 
 - PCM（format tag 1，或 0xFFFE 且完整子格式 GUID 为 PCM）、16-bit、单声道或
   双声道；
@@ -206,35 +181,3 @@ codec set_prop codec@1c23c00 mute all 0       # 取消静音
 ```sh
 ffmpeg -i in.wav -c:a pcm_s16le -ar 48000 -ac 2 out.wav
 ```
-
-## 测试素材工具
-
-- `tools/gen_test_wav.py --out DIR`：生成测试 WAV（1 kHz@48k/44.1k/16k mono、
-  20–20k 扫频、左 440/右 880 Hz 声道识别、5 s 静音）；
-- `tools/trim_wav.py SRC DST START_SECONDS SECONDS`：从 PCM16 WAV 截取片段；
-- `tools/gen_fat16_image.py --out IMG --size-mb N files...`：纯 Python 生成
-  FAT16 镜像（8.3 文件名，不依赖 mkfs.vfat/mtools）。
-
-## DDR FAT bench 变体（无卡/无 U 盘时）
-
-把一批 WAV 打成 8 MiB FAT16 镜像，链进固件 `.rodata`（CMake 变量
-`AUDIO_DDR_FAT_DIR` 指定 WAV 目录，每次构建自动重新生成），启动时拷到 DDR
-`0x81000000`（`boards/ddr_fat.overlay` 的 `memory@81000000` 节点），然后
-像普通卷一样在启动时以读写常驻挂载为 `/DDR:`（可用 `fs` shell 或 USB MSC 写入）：
-
-```sh
-west build -p always -b evlers_reel/f1c100s \
-    -d build/evlers-reel-audio-ddr \
-    zephyr-suniv-examples/applications/audio -- \
-    -DEXTRA_CONF_FILE=ddr_fat.conf \
-    -DEXTRA_DTC_OVERLAY_FILE=boards/ddr_fat.overlay \
-    -DAUDIO_DDR_FAT_DIR=$PWD/build/audio-ddr-wavs
-```
-
-- 0x81000000 起 8 MiB 在 32 MiB（F1C100s）和 64 MiB（F1C200s）上都在 Zephyr
-  镜像之后，不要和占用该地址的功能同时使用；
-- `ddr_fat.conf` 的自定义挂载点列表为 `"SD,DDR"`（保留 `/SD:`）；
-- 镜像大小由 `-DAUDIO_DDR_FAT_SIZE_MB` 调整（默认 8），ramdisk 的
-  `sector-count` 需同步改 overlay（512 × 16384 = 8 MiB）；
-- 换素材后需重新构建镜像并重新装载固件；也可以保留任意种子镜像，启动后通过
-  USB MSC 设备模式直接把 WAV 写入 `/DDR:`，内容在复位/掉电后丢失。

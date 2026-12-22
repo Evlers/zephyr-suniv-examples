@@ -16,19 +16,15 @@ enum media_volume_id {
 	MEDIA_VOLUME_NONE = 0,
 	MEDIA_VOLUME_SD,
 	MEDIA_VOLUME_USB,
-	MEDIA_VOLUME_DDR,
 };
 
 /**
  * @brief Start the background volume manager.
  *
- * Mounts the available `/SD:`, `/USB:` and `/DDR:` volumes and keeps them
- * mounted across media removal and insertion. A fixed-supply host starts
- * automatically. A shared OTG port waits for the usb on command.
- * Local SD and DDR volumes are writable except in USB host builds.
- * The USB disk is always read-only. When USB device MSC is
- * configured, the device stack is started and `/SD:` and `/DDR:` are
- * exported to a PC while the USB host is attached.
+ * Mounts available SD cards and USB disks and handles reinsertion.
+ * A fixed-supply host starts automatically. A shared OTG port waits for
+ * the usb on command. Host builds mount both volumes read-only.
+ * USB device builds can share the SD card with a PC using usb_msc on.
  *
  * @retval 0 Volume manager started or already running.
  * @retval -ENOTSUP No supported FAT volume is built in.
@@ -43,7 +39,7 @@ int media_volume_init(void);
  * reinserted medium is mounted. Volumes exported to a USB host cannot be
  * opened locally until sharing is stopped.
  *
- * @param path Absolute path starting with `/SD:`, `/USB:` or `/DDR:`.
+ * @param path Absolute path starting with `/SD:` or `/USB:`.
  * @param[out] id Volume identifier pinned on success.
  *
  * @retval 0 Volume ready and pinned.

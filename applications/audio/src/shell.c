@@ -33,7 +33,7 @@ static int cmd_play(const struct shell *sh, size_t argc, char **argv)
 		shell_error(sh, "path too long (max %u)", AUDIO_PATH_MAX - 1U);
 		return -EINVAL;
 	default:
-		shell_error(sh, "path must start with /SD:, /USB: or /DDR:");
+		shell_error(sh, "path must start with /SD:/ or /USB:/");
 	}
 	return ret;
 }
@@ -95,4 +95,4 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 	SHELL_SUBCMD_SET_END);
 
 SHELL_CMD_REGISTER(audio, &audio_cmds,
-		   "WAV (PCM16) audio player over /SD:, /USB: or /DDR:", NULL);
+		   "WAV (PCM16) audio player over /SD: or /USB:", NULL);
