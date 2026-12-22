@@ -93,6 +93,7 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 	shell_print(sh, "position_ms=%u duration_ms=%u elapsed_ms=%u pages=%u discarded=%u",
 		    (uint32_t)s.position_ms, (uint32_t)s.duration_ms, s.elapsed_ms, s.pages,
 		    s.discarded);
+	shell_print(sh, "late_dropped=%u clipped=%u", s.late_dropped, s.clipped);
 	if (s.frames) {
 		uint32_t rate =
 			s.interval_us ? (uint64_t)s.intervals * 100000000U / s.interval_us : 0;
@@ -105,7 +106,7 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 			    (uint32_t)(s.decode_us / s.frames), (uint32_t)(s.display_us / s.frames),
 			    (uint32_t)(s.stall_us / s.frames));
 	}
-	if (s.audio_rate) {
+	if (s.audio_rate || s.audio_error) {
 		shell_print(sh,
 			    "audio=%uHz %uch aac_frames=%u dma_blocks=%u underruns=%u decode_us=%u error=%d",
 			    s.audio_rate, s.audio_channels, s.audio_frames, s.audio_blocks,
@@ -117,6 +118,9 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 		shell_print(sh, "av_sync avg_us=%u max_us=%u frames=%u",
 			    (uint32_t)(s.av_sync_abs_us / s.av_sync_frames), s.av_sync_max_us,
 			    s.av_sync_frames);
+		shell_print(sh, "audio_minus_video_us=%d video_ahead_us=%u video_behind_us=%u",
+			    (int32_t)(s.av_sync_signed_us / s.av_sync_frames),
+			    s.video_ahead_us, s.video_behind_us);
 	}
 	return 0;
 }

@@ -27,3 +27,11 @@ config VIDEO_PLAYER_PIPELINE
 	  Present a converted frame in a separate thread while the playback
 	  worker decodes the next picture. Direct scanout stays synchronous
 	  until the display releases the previous decoder surface.
+
+config VIDEO_PLAYER_LATE_MS
+	int "Skip presentation when video trails audio by this many milliseconds"
+	range 0 1000
+	default 50
+	help
+	  Keep decoding reference pictures. Only skip scanout of stale frames.
+	  Set zero to display every picture.

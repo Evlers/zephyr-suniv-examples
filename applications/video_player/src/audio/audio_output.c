@@ -22,68 +22,39 @@
 
 #if VIDEO_AUDIO_DEVICE
 
-#define AUDIO_BLOCK_QUEUE_LEN 4U
-
-enum audio_block_kind {
-	AUDIO_BLOCK_MEDIA,
-	AUDIO_BLOCK_PAUSE,
+/* Only the callback touches the event queue without io_lock. A slot mirrors
+ * one codec DMA descriptor. Zero samples means pause or starvation silence.
+ */
+struct tx_event {
+	uint32_t generation;
+	uint32_t cycle;
 };
 
-struct audio_output_state {
-	uint32_t generation;
-	uint32_t sample_rate;
-	uint32_t channels;
-	uint32_t block_samples;
-	uint32_t block_bytes;
-	uint32_t submitted_blocks;
-	uint32_t completed_blocks;
-	uint32_t last_done_cycle;
-	uint32_t underruns;
-	uint32_t fade_samples;
-	int64_t finish_ms;
-	uint64_t finished_extra_us;
-	bool started;
-	bool finished;
-	bool clock_running;
-	bool in_pause_silence;
-	bool pause_requested;
-	bool paused_stopped;
+struct clock_point {
+	uint32_t cycle;
+	int64_t base_us;
+	uint32_t span_us;
 };
 
 static const struct device *const codec_dev = DEVICE_DT_GET(DT_NODELABEL(codec));
-static struct audio_output_state st;
-static struct k_spinlock state_lock;
 static K_MUTEX_DEFINE(io_lock);
-static atomic_t audio_active_flag;
-static atomic_t audio_paused_stopped;
-static atomic_t current_gen;
-static bool codec_configured;
-
-static uint8_t block_queue[AUDIO_BLOCK_QUEUE_LEN];
-static int16_t block_last[AUDIO_BLOCK_QUEUE_LEN][2];
-static uint32_t block_head, block_tail, block_count;
-
+K_MSGQ_DEFINE(tx_events, sizeof(struct tx_event), 4, 4);
+static atomic_t active_gen;
+static uint32_t generation;
 static uint8_t tx_block[AUDIO_MAX_BLOCK] __aligned(32);
-
-static bool block_queue_push_locked(uint8_t kind, int16_t left, int16_t right)
-{
-	if (block_count >= AUDIO_BLOCK_QUEUE_LEN) {
-		return false;
-	}
-	block_queue[block_tail] = kind;
-	block_last[block_tail][0] = left;
-	block_last[block_tail][1] = right;
-	block_tail = (block_tail + 1U) % AUDIO_BLOCK_QUEUE_LEN;
-	block_count++;
-	return true;
-}
-
-static void block_queue_reset_locked(void)
-{
-	block_head = 0U;
-	block_tail = 0U;
-	block_count = 0U;
-}
+static struct {
+	struct audio_stream_info fmt;
+	uint32_t samples[2];
+	uint32_t head, count;
+	uint32_t completed, underruns;
+	uint64_t played;
+	int64_t last_progress_ms;
+	int64_t finish_ms, extra_us;
+	int16_t left, right;
+	bool configured, finished, pause, muted, frozen, eof;
+	struct clock_point history[4];
+	uint32_t points;
+} st;
 
 static void block_last_samples(const uint8_t *block, uint32_t block_bytes, uint32_t channels,
 			       int16_t *left, int16_t *right)
@@ -152,190 +123,108 @@ static void fade_in_block(uint8_t *block, uint32_t block_bytes, uint32_t channel
 	}
 }
 
-static void audio_tx_done(const struct device *dev, void *user_data)
+/* Save the current DMA interval so a VSYNC sampled just before a callback
+ * can still be placed in the previous interval.
+ */
+static void clock_edge(uint32_t cycle)
 {
-	uint32_t gen = (uint32_t)(uintptr_t)user_data;
+	uint32_t n = st.count ? st.samples[st.head] : 0U;
+	struct clock_point *p = &st.history[st.points++ % ARRAY_SIZE(st.history)];
 
-	if (!atomic_get(&audio_active_flag)) {
-		return;
+	p->cycle = cycle;
+	p->base_us = st.played * 1000000ULL / st.fmt.sample_rate;
+	p->span_us = (uint64_t)n * 1000000ULL / st.fmt.sample_rate;
+	st.last_progress_ms = k_uptime_get();
+}
+
+static int fill_slot(void)
+{
+	uint32_t bytes = st.fmt.block_bytes;
+	uint32_t channels = st.fmt.channels;
+	uint32_t fade = st.fmt.sample_rate / 1000U;
+	uint32_t valid = 0;
+
+	if (st.eof || st.count >= ARRAY_SIZE(st.samples)) {
+		return 0;
 	}
-	k_mutex_lock(&io_lock, K_FOREVER);
-	if (!atomic_get(&audio_active_flag) || gen != (uint32_t)atomic_get(&current_gen) ||
-	    audio_shared_error() != 0) {
-		k_mutex_unlock(&io_lock);
-		return;
+	if (!st.pause) {
+		valid = audio_stream_take_block(tx_block, bytes, &st.eof);
+		if (!valid && st.eof) {
+			return 0;
+		}
 	}
-	k_spinlock_key_t key = k_spin_lock(&state_lock);
-
-	if (!st.started || st.generation != gen || block_count == 0U) {
-		k_spin_unlock(&state_lock, key);
-		k_mutex_unlock(&io_lock);
-		return;
+	if (valid) {
+		if (st.muted) {
+			fade_in_block(tx_block, valid, channels, fade);
+		}
+		block_last_samples(tx_block, bytes, channels, &st.left, &st.right);
+	} else {
+		if (!st.pause) {
+			st.underruns++;
+		}
+		fade_out_block(tx_block, bytes, channels, fade, st.left, st.right);
+		st.left = st.right = 0;
 	}
-	uint8_t completed_kind = block_queue[block_head];
-	int16_t completed_left = block_last[block_head][0];
-	int16_t completed_right = block_last[block_head][1];
+	st.muted = !valid;
+	int rc = audio_codec_write(codec_dev, tx_block, bytes);
 
-	block_head = (block_head + 1U) % AUDIO_BLOCK_QUEUE_LEN;
-	block_count--;
-	if (completed_kind == AUDIO_BLOCK_MEDIA) {
-		st.completed_blocks++;
+	if (!rc) {
+		st.samples[(st.head + st.count) % 2U] = valid / (channels * 2U);
+		st.count++;
 	}
-	uint32_t block_bytes = st.block_bytes;
+	return rc;
+}
 
-	k_spin_unlock(&state_lock, key);
-	if (audio_is_cancelled()) {
-		key = k_spin_lock(&state_lock);
-		st.clock_running = false;
-		k_spin_unlock(&state_lock, key);
-		k_mutex_unlock(&io_lock);
-		return;
-	}
+static void refill(struct k_work *work)
+{
+	struct tx_event event;
 
-	key = k_spin_lock(&state_lock);
-	bool pause_requested = st.pause_requested;
-	uint32_t in_flight_media = st.submitted_blocks - st.completed_blocks;
+	ARG_UNUSED(work);
+	while (!k_msgq_get(&tx_events, &event, K_NO_WAIT)) {
+		k_mutex_lock(&io_lock, K_FOREVER);
+		if (event.generation == (uint32_t)atomic_get(&active_gen) &&
+		    !audio_is_cancelled() && !audio_shared_error() && st.count) {
+			st.played += st.samples[st.head];
+			if (st.samples[st.head]) {
+				st.completed++;
+			}
+			st.head ^= 1U;
+			st.count--;
+			int rc = fill_slot();
 
-	k_spin_unlock(&state_lock, key);
-
-	bool submit = false;
-	uint8_t next_kind = AUDIO_BLOCK_MEDIA;
-
-	if (pause_requested) {
-		if (audio_stream_is_eof() && !audio_stream_has_data() && in_flight_media == 0U) {
-			key = k_spin_lock(&state_lock);
-			if (!st.finished) {
+			clock_edge(event.cycle);
+			if (rc) {
+				audio_note_error(rc);
+			} else if (!st.count && st.eof) {
 				st.finished = true;
 				st.finish_ms = k_uptime_get();
 			}
-			st.clock_running = false;
-			k_spin_unlock(&state_lock, key);
-			k_mutex_unlock(&io_lock);
-			return;
 		}
-		/* Keep the DAC and DMA running with silence while paused. */
-		key = k_spin_lock(&state_lock);
-		bool need_fade = !st.in_pause_silence;
-		int16_t fade_left = 0;
-		int16_t fade_right = 0;
-		uint32_t fade_samples = st.fade_samples;
-		uint32_t channels = st.channels;
-
-		if (need_fade) {
-			if (block_count > 0U) {
-				if (block_queue[block_head] == AUDIO_BLOCK_MEDIA) {
-					fade_left = block_last[block_head][0];
-					fade_right = block_last[block_head][1];
-				} else {
-					need_fade = false;
-				}
-			} else if (completed_kind == AUDIO_BLOCK_MEDIA) {
-				fade_left = completed_left;
-				fade_right = completed_right;
-			} else {
-				need_fade = false;
-			}
-		}
-		st.in_pause_silence = true;
-		k_spin_unlock(&state_lock, key);
-		if (need_fade) {
-			fade_out_block(tx_block, block_bytes, channels, fade_samples, fade_left,
-				       fade_right);
-		} else {
-			memset(tx_block, 0, block_bytes);
-		}
-		next_kind = AUDIO_BLOCK_PAUSE;
-		submit = true;
-	} else {
-		bool have = audio_stream_take_block(tx_block, block_bytes);
-
-		if (have) {
-			key = k_spin_lock(&state_lock);
-			bool fade_in = st.in_pause_silence;
-			uint32_t fade_samples = st.fade_samples;
-			uint32_t channels = st.channels;
-
-			if (fade_in) {
-				st.in_pause_silence = false;
-			}
-			k_spin_unlock(&state_lock, key);
-			if (fade_in) {
-				fade_in_block(tx_block, block_bytes, channels, fade_samples);
-			}
-		} else {
-			if (audio_stream_is_eof()) {
-				key = k_spin_lock(&state_lock);
-				if (in_flight_media == 0U) {
-					if (!st.finished) {
-						st.finished = true;
-						st.finish_ms = k_uptime_get();
-					}
-					st.clock_running = false;
-					k_spin_unlock(&state_lock, key);
-					k_mutex_unlock(&io_lock);
-					return;
-				}
-				bool active_media = block_count > 0U &&
-						    block_queue[block_head] == AUDIO_BLOCK_MEDIA;
-
-				st.clock_running = active_media;
-				if (active_media) {
-					st.last_done_cycle = k_cycle_get_32();
-				}
-				k_spin_unlock(&state_lock, key);
-				/* Let the remaining media blocks drain. */
-				k_mutex_unlock(&io_lock);
-				return;
-			}
-			/* Storage stalled: keep the media clock running with silence. */
-			memset(tx_block, 0, block_bytes);
-			key = k_spin_lock(&state_lock);
-			st.underruns++;
-			k_spin_unlock(&state_lock, key);
-		}
-		next_kind = AUDIO_BLOCK_MEDIA;
-		submit = true;
+		k_mutex_unlock(&io_lock);
 	}
-	if (submit) {
-		int16_t last_left = 0;
-		int16_t last_right = 0;
+}
 
-		if (next_kind == AUDIO_BLOCK_MEDIA) {
-			key = k_spin_lock(&state_lock);
-			uint32_t channels = st.channels;
+static K_WORK_DEFINE(refill_work, refill);
 
-			k_spin_unlock(&state_lock, key);
-			block_last_samples(tx_block, block_bytes, channels, &last_left, &last_right);
-		}
-		int rc = audio_codec_write(dev, tx_block, block_bytes);
+static void audio_tx_done(const struct device *dev, void *user_data)
+{
+	struct tx_event event = {(uint32_t)(uintptr_t)user_data, k_cycle_get_32()};
 
-		if (rc != 0) {
-			audio_note_error(rc);
-			k_mutex_unlock(&io_lock);
-			return;
-		}
-		key = k_spin_lock(&state_lock);
-		if (next_kind == AUDIO_BLOCK_MEDIA) {
-			st.submitted_blocks++;
-		}
-		if (!block_queue_push_locked(next_kind, last_left, last_right)) {
-			if (next_kind == AUDIO_BLOCK_MEDIA) {
-				st.submitted_blocks--;
-			}
-			audio_note_error(-EOVERFLOW);
-		}
-		k_spin_unlock(&state_lock, key);
+	ARG_UNUSED(dev);
+	if (event.generation != (uint32_t)atomic_get(&active_gen)) {
+		return;
 	}
-	key = k_spin_lock(&state_lock);
-	bool active_media = block_count > 0U &&
-			    block_queue[block_head] == AUDIO_BLOCK_MEDIA;
-
-	st.clock_running = active_media;
-	if (active_media) {
-		st.last_done_cycle = k_cycle_get_32();
+	if (k_msgq_put(&tx_events, &event, K_NO_WAIT) || k_work_submit(&refill_work) < 0) {
+		audio_note_error(-EIO);
 	}
-	k_spin_unlock(&state_lock, key);
-	k_mutex_unlock(&io_lock);
+}
+
+static void codec_error(const struct device *dev, uint32_t errors)
+{
+	ARG_UNUSED(dev);
+	if (errors && atomic_get(&active_gen)) {
+		audio_note_error(-EIO);
+	}
 }
 
 bool audio_output_device_ready(void)
@@ -345,10 +234,10 @@ bool audio_output_device_ready(void)
 
 int audio_output_configure(const struct audio_stream_info *info)
 {
-	if (info == NULL) {
+	if (!info || !info->sample_rate || !info->channels || !info->block_bytes ||
+	    info->block_bytes > sizeof(tx_block)) {
 		return -EINVAL;
 	}
-	k_mutex_lock(&io_lock, K_FOREVER);
 	struct audio_codec_cfg cfg = {
 		.dai_type = AUDIO_DAI_TYPE_INVALID,
 		.dai_route = AUDIO_ROUTE_PLAYBACK,
@@ -356,353 +245,182 @@ int audio_output_configure(const struct audio_stream_info *info)
 
 	cfg.dai_cfg.pcm.dir = AUDIO_DAI_DIR_TX;
 	cfg.dai_cfg.pcm.pcm_width = AUDIO_PCM_WIDTH_16_BITS;
-	cfg.dai_cfg.pcm.channels = (uint8_t)info->channels;
+	cfg.dai_cfg.pcm.channels = info->channels;
 	cfg.dai_cfg.pcm.block_size = info->block_bytes;
 	cfg.dai_cfg.pcm.samplerate = (audio_pcm_rate_t)info->sample_rate;
+	k_mutex_lock(&io_lock, K_FOREVER);
 	int rc = audio_codec_configure(codec_dev, &cfg);
 
-	if (rc != 0) {
-		k_mutex_unlock(&io_lock);
-		return rc;
+	if (!rc) {
+		st.fmt = *info;
+		st.configured = true;
 	}
-	codec_configured = true;
-	k_spinlock_key_t key = k_spin_lock(&state_lock);
-
-	st = (struct audio_output_state){
-		.generation = st.generation + 1U,
-		.sample_rate = info->sample_rate,
-		.channels = info->channels,
-		.block_samples = info->block_samples,
-		.block_bytes = info->block_bytes,
-		.fade_samples = CLAMP(info->sample_rate / 1000U, 16U, 64U),
-		.finished = false,
-	};
-	if (st.generation == 0U) {
-		st.generation = 1U;
-	}
-	uint32_t gen = st.generation;
-
-	block_queue_reset_locked();
-	atomic_clear(&audio_active_flag);
-	atomic_clear(&audio_paused_stopped);
-	atomic_set(&current_gen, gen);
-	k_spin_unlock(&state_lock, key);
 	k_mutex_unlock(&io_lock);
-	return 0;
+	return rc;
 }
 
 int audio_output_begin(void)
 {
 	k_mutex_lock(&io_lock, K_FOREVER);
-	int err = audio_shared_error();
+	int rc = audio_shared_error();
 
-	if (err != 0) {
-		k_mutex_unlock(&io_lock);
-		return err;
+	if (rc || audio_is_cancelled() || !st.configured || atomic_get(&active_gen)) {
+		rc = rc ? rc : (audio_is_cancelled() ? -ECANCELED : -EINVAL);
+		goto out;
 	}
-	if (audio_is_cancelled()) {
-		k_mutex_unlock(&io_lock);
-		return -ECANCELED;
+	if (audio_stream_is_eof() && !audio_stream_has_data()) {
+		st.finished = true;
+		goto out;
 	}
-	k_spinlock_key_t key = k_spin_lock(&state_lock);
-
-	if (st.started) {
-		k_spin_unlock(&state_lock, key);
-		k_mutex_unlock(&io_lock);
-		return -EALREADY;
+	if (!++generation) {
+		generation++;
 	}
-	uint32_t gen = st.generation;
-	uint32_t block_bytes = st.block_bytes;
-
-	st.paused_stopped = false;
-	st.finished = false;
-	st.clock_running = false;
-	st.in_pause_silence = false;
-	st.submitted_blocks = 0U;
-	st.completed_blocks = 0U;
-	st.last_done_cycle = k_cycle_get_32();
-	block_queue_reset_locked();
-	atomic_clear(&audio_paused_stopped);
-	k_spin_unlock(&state_lock, key);
-
-	int rc = audio_codec_register_done_callback(codec_dev, audio_tx_done,
-						   (void *)(uintptr_t)gen, NULL, NULL);
-
-	if (rc != 0) {
-		k_mutex_unlock(&io_lock);
-		return rc;
+	rc = audio_codec_register_error_callback(codec_dev, codec_error);
+	if (rc && rc != -ENOSYS && rc != -ENOTSUP) {
+		goto out;
+	}
+	rc = audio_codec_register_done_callback(codec_dev, audio_tx_done,
+						(void *)(uintptr_t)generation, NULL, NULL);
+	if (rc) {
+		goto out;
 	}
 	audio_codec_start_output(codec_dev);
-	atomic_set(&audio_active_flag, 1);
-	key = k_spin_lock(&state_lock);
-	st.started = true;
-	k_spin_unlock(&state_lock, key);
-
+	atomic_set(&active_gen, generation);
 	rc = audio_codec_start(codec_dev, AUDIO_DAI_DIR_TX);
-	if (rc != 0) {
-		goto fail;
+	if (!rc) {
+		rc = fill_slot();
 	}
-
-	uint32_t submitted = 0U;
-
-	for (uint32_t i = 0U; i < 2U; i++) {
-		bool have = audio_stream_take_block(tx_block, block_bytes);
-
-		if (!have) {
-			if (audio_stream_is_eof()) {
-				break;
-			}
-			memset(tx_block, 0, block_bytes);
-			key = k_spin_lock(&state_lock);
-			st.underruns++;
-			k_spin_unlock(&state_lock, key);
-		}
-		int16_t last_left;
-		int16_t last_right;
-
-		block_last_samples(tx_block, block_bytes, st.channels, &last_left, &last_right);
-		rc = audio_codec_write(codec_dev, tx_block, block_bytes);
-		if (rc != 0) {
-			goto fail;
-		}
-		key = k_spin_lock(&state_lock);
-		st.submitted_blocks++;
-		if (!block_queue_push_locked(AUDIO_BLOCK_MEDIA, last_left, last_right)) {
-			st.submitted_blocks--;
-			k_spin_unlock(&state_lock, key);
-			rc = -EOVERFLOW;
-			goto fail;
-		}
-		k_spin_unlock(&state_lock, key);
-		submitted++;
+	if (!rc) {
+		clock_edge(k_cycle_get_32());
+		rc = fill_slot();
 	}
-	if (submitted == 0U) {
-		/* No PCM available (empty range or an error marker): report
-		 * finished so the caller can fall back to the video clock.
-		 */
-		atomic_set(&current_gen, 0);
-		atomic_clear(&audio_active_flag);
-		key = k_spin_lock(&state_lock);
-		st.started = false;
-		st.finished = true;
-		st.clock_running = false;
-		st.finish_ms = k_uptime_get();
-		block_queue_reset_locked();
-		k_spin_unlock(&state_lock, key);
-		(void)audio_codec_stop(codec_dev, AUDIO_DAI_DIR_TX);
-		audio_codec_stop_output(codec_dev);
-		(void)audio_codec_register_done_callback(codec_dev, NULL, NULL, NULL, NULL);
-		k_mutex_unlock(&io_lock);
-		return 0;
+out:
+	if (rc) {
+		atomic_clear(&active_gen);
+		audio_note_error(rc);
 	}
-	key = k_spin_lock(&state_lock);
-	st.clock_running = true;
-	st.last_done_cycle = k_cycle_get_32();
-	k_spin_unlock(&state_lock, key);
-	k_mutex_unlock(&io_lock);
-	return 0;
-
-fail:
-	atomic_set(&current_gen, 0);
-	atomic_clear(&audio_active_flag);
-	key = k_spin_lock(&state_lock);
-	st.started = false;
-	st.clock_running = false;
-	block_queue_reset_locked();
-	k_spin_unlock(&state_lock, key);
-	(void)audio_codec_stop(codec_dev, AUDIO_DAI_DIR_TX);
-	audio_codec_stop_output(codec_dev);
-	(void)audio_codec_register_done_callback(codec_dev, NULL, NULL, NULL, NULL);
-	audio_note_error(rc);
 	k_mutex_unlock(&io_lock);
 	return rc;
 }
 
 bool audio_output_active(void)
 {
-	return atomic_get(&audio_active_flag) != 0;
+	return atomic_get(&active_gen) != 0;
 }
 
 bool audio_output_finished(void)
 {
-	k_spinlock_key_t key = k_spin_lock(&state_lock);
+	k_mutex_lock(&io_lock, K_FOREVER);
 	bool finished = st.finished;
 
-	k_spin_unlock(&state_lock, key);
+	k_mutex_unlock(&io_lock);
 	return finished;
 }
 
-int64_t audio_output_elapsed_us(void)
+void audio_output_check_progress(void)
 {
-	k_spinlock_key_t key = k_spin_lock(&state_lock);
+	k_mutex_lock(&io_lock, K_FOREVER);
+	if (audio_output_active() && st.count && !st.finished) {
+		uint32_t timeout =
+			100U + DIV_ROUND_UP(st.fmt.block_samples * 4000U, st.fmt.sample_rate);
 
-	if (!st.started) {
-		k_spin_unlock(&state_lock, key);
-		return 0;
+		if (k_uptime_get() - st.last_progress_ms > timeout) {
+			audio_note_error(-ETIMEDOUT);
+		}
 	}
-	uint32_t rate = st.sample_rate;
-	uint32_t block_samples = st.block_samples;
-	uint64_t completed_us =
-		(uint64_t)st.completed_blocks * block_samples * 1000000ULL / rate;
+	k_mutex_unlock(&io_lock);
+}
 
-	if (st.finished) {
-		uint64_t extra = st.finished_extra_us;
+int64_t audio_output_at(uint32_t cycle)
+{
+	int64_t us = 0;
 
-		if (!st.paused_stopped) {
-			int64_t now = k_uptime_get();
+	k_mutex_lock(&io_lock, K_FOREVER);
+	uint32_t age = k_cycle_get_32() - cycle;
 
-			if (now > st.finish_ms) {
-				extra += (uint64_t)(now - st.finish_ms) * 1000ULL;
+	if (st.finished && st.points) {
+		int64_t extra = st.extra_us;
+
+		if (!st.frozen) {
+			extra += (k_uptime_get() - st.finish_ms) * 1000LL;
+		}
+		us = st.played * 1000000ULL / st.fmt.sample_rate;
+		us += extra - k_cyc_to_us_floor32(age);
+	} else {
+		for (uint32_t i = 0; i < MIN(st.points, ARRAY_SIZE(st.history)); i++) {
+			const struct clock_point *p =
+				&st.history[(st.points - 1U - i) % ARRAY_SIZE(st.history)];
+			int32_t delta = (int32_t)(cycle - p->cycle);
+
+			if (delta >= 0) {
+				us = p->base_us + MIN(k_cyc_to_us_floor32(delta), p->span_us);
+				break;
 			}
 		}
-		k_spin_unlock(&state_lock, key);
-		return (int64_t)(completed_us + extra);
 	}
-	uint32_t in_flight = st.submitted_blocks - st.completed_blocks;
-
-	if (in_flight > 0U && st.clock_running) {
-		uint32_t dt = k_cycle_get_32() - st.last_done_cycle;
-		uint64_t est_us = k_cyc_to_us_floor32(dt);
-		uint64_t max_us =
-			(uint64_t)in_flight * block_samples * 1000000ULL / rate;
-
-		if (est_us > max_us) {
-			est_us = max_us;
-		}
-		completed_us += est_us;
-	}
-	k_spin_unlock(&state_lock, key);
-	return (int64_t)completed_us;
+	k_mutex_unlock(&io_lock);
+	return MAX(us, 0LL);
 }
 
 void audio_output_set_paused(bool paused)
 {
-	k_spinlock_key_t key = k_spin_lock(&state_lock);
-
-	st.pause_requested = paused;
-	k_spin_unlock(&state_lock, key);
+	k_mutex_lock(&io_lock, K_FOREVER);
+	st.pause = paused;
+	k_mutex_unlock(&io_lock);
 }
 
 bool audio_output_pause_settled(void)
 {
-	k_spinlock_key_t key = k_spin_lock(&state_lock);
-	bool settled = st.pause_requested &&
-		       (st.finished || st.submitted_blocks == st.completed_blocks);
+	k_mutex_lock(&io_lock, K_FOREVER);
+	bool settled = st.pause && (!st.count || (!st.samples[st.head] &&
+						  (st.count == 1 || !st.samples[st.head ^ 1U])));
 
-	k_spin_unlock(&state_lock, key);
+	k_mutex_unlock(&io_lock);
 	return settled;
 }
 
 void audio_output_commit_pause(void)
 {
 	k_mutex_lock(&io_lock, K_FOREVER);
-	k_spinlock_key_t key = k_spin_lock(&state_lock);
-
-	if (!st.pause_requested || st.paused_stopped ||
-	    (!st.finished && st.submitted_blocks != st.completed_blocks)) {
-		k_spin_unlock(&state_lock, key);
-		k_mutex_unlock(&io_lock);
-		return;
+	if (st.finished && st.pause && !st.frozen) {
+		st.extra_us += (k_uptime_get() - st.finish_ms) * 1000LL;
+		st.frozen = true;
 	}
-	bool finished = st.finished;
-
-	if (finished) {
-		int64_t now = k_uptime_get();
-
-		if (now > st.finish_ms) {
-			st.finished_extra_us += (uint64_t)(now - st.finish_ms) * 1000ULL;
-		}
-		st.finish_ms = now;
-		st.paused_stopped = true;
-		atomic_set(&audio_paused_stopped, 1);
-		k_spin_unlock(&state_lock, key);
-		k_mutex_unlock(&io_lock);
-		return;
-	}
-	k_spin_unlock(&state_lock, key);
-
-	key = k_spin_lock(&state_lock);
-	st.paused_stopped = true;
-	st.clock_running = false;
-	atomic_set(&audio_paused_stopped, 1);
-	k_spin_unlock(&state_lock, key);
 	k_mutex_unlock(&io_lock);
 }
 
 void audio_output_resume(void)
 {
-	if (atomic_get(&audio_paused_stopped) == 0) {
-		return;
-	}
 	k_mutex_lock(&io_lock, K_FOREVER);
-	k_spinlock_key_t key = k_spin_lock(&state_lock);
-
-	if (!st.paused_stopped || st.pause_requested) {
-		k_spin_unlock(&state_lock, key);
-		k_mutex_unlock(&io_lock);
-		return;
-	}
-	if (st.finished) {
+	if (st.frozen && !st.pause) {
 		st.finish_ms = k_uptime_get();
-		st.paused_stopped = false;
-		atomic_clear(&audio_paused_stopped);
-		k_spin_unlock(&state_lock, key);
-		k_mutex_unlock(&io_lock);
-		return;
+		st.frozen = false;
 	}
-	/* Pause silence keeps the codec DMA clock alive.  The next tx_done
-	 * callback switches back to PCM blocks without reinitializing the DAC.
-	 */
-	st.paused_stopped = false;
-	atomic_clear(&audio_paused_stopped);
-	k_spin_unlock(&state_lock, key);
 	k_mutex_unlock(&io_lock);
 }
 
 void audio_output_get_stats(struct audio_output_stats *stats)
 {
-	memset(stats, 0, sizeof(*stats));
-	k_spinlock_key_t key = k_spin_lock(&state_lock);
-
-	stats->dma_blocks = st.completed_blocks;
+	k_mutex_lock(&io_lock, K_FOREVER);
+	stats->dma_blocks = st.completed;
 	stats->underruns = st.underruns;
-	stats->active = st.started && atomic_get(&audio_active_flag) != 0;
+	stats->active = audio_output_active();
 	stats->finished = st.finished;
-	k_spin_unlock(&state_lock, key);
+	k_mutex_unlock(&io_lock);
 }
 
 void audio_output_stop(void)
 {
-	atomic_clear(&audio_active_flag);
-	atomic_set(&current_gen, 0);
 	k_mutex_lock(&io_lock, K_FOREVER);
-	if (codec_configured) {
+	atomic_clear(&active_gen);
+	if (st.configured) {
 		(void)audio_codec_register_done_callback(codec_dev, NULL, NULL, NULL, NULL);
+		(void)audio_codec_register_error_callback(codec_dev, NULL);
 		(void)audio_codec_stop(codec_dev, AUDIO_DAI_DIR_TX);
 		audio_codec_stop_output(codec_dev);
-		codec_configured = false;
 	}
-	k_spinlock_key_t key = k_spin_lock(&state_lock);
-
-	st.started = false;
-	st.finished = false;
-	st.clock_running = false;
-	st.in_pause_silence = false;
-	st.pause_requested = false;
-	st.paused_stopped = false;
-	st.submitted_blocks = 0U;
-	st.completed_blocks = 0U;
-	st.underruns = 0U;
-	st.sample_rate = 0U;
-	st.channels = 0U;
-	st.block_samples = 0U;
-	st.block_bytes = 0U;
-	st.fade_samples = 0U;
-	st.finish_ms = 0;
-	st.finished_extra_us = 0U;
-	block_queue_reset_locked();
-	atomic_clear(&audio_paused_stopped);
-	k_spin_unlock(&state_lock, key);
+	k_msgq_purge(&tx_events);
+	memset(&st, 0, sizeof(st));
 	k_mutex_unlock(&io_lock);
 }
 

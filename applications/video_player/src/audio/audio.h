@@ -29,78 +29,156 @@ struct audio_stats {
 	int error;
 };
 
-/** True when the board has a usable internal audio codec device. */
+/**
+ * @brief Check whether the playback codec is ready.
+ *
+ * @retval true The codec is available for playback.
+ * @retval false The codec is unavailable.
+ */
 bool audio_device_ready(void);
 
 /**
- * @brief Validate that a track is supported by the AAC decoder and codec DAC.
+ * @brief Check the track timing and AAC-LC configuration.
  *
- * @return 0, -ENODEV, -ENOTSUP, or another negative parse error.
+ * Validation configures the shared decoder. Call before starting the audio worker.
+ *
+ * @param track MP4 audio track to validate.
+ *
+ * @retval 0 The track is supported.
+ * @retval -ENODEV The codec is unavailable.
+ * @retval -ENOTSUP The audio format is unsupported.
+ * @return Other negative errno values from track validation or decoder setup.
  */
 int audio_validate_track(const struct mp4_track *track);
 
 /**
- * @brief Open the audio source, seek/prefill and prepare the codec.
+ * @brief Prepare playback and start asynchronous PCM prefill.
  *
- * The audio worker runs asynchronously; call audio_wait_prefill() before
- * presenting the first video frame. audio_begin() starts the hardware clock
- * after the first frame is latched.
+ * Call audio_wait_prefill() before starting DMA with audio_begin().
  *
- * @param path Source path (pinned again through the shared volume manager).
- * @param file_size Source file length in bytes.
- * @param track_id AAC track index in the MP4 file.
- * @param start_media_us Movie presentation time in microseconds to start at.
- * @param cancel Player cancellation flag.
+ * @param path Absolute path to the MP4 file.
+ * @param file_size Source length in bytes.
+ * @param track_id Zero-based index of the AAC track.
+ * @param start_media_us Start time on the movie timeline in microseconds.
+ * @param cancel Optional cancellation flag that must remain valid until audio_stop().
  *
- * @return 0, or a negative errno.
+ * @retval 0 The worker has started and the codec is configured.
+ * @retval -ENODEV Audio support is unavailable.
+ * @retval -EINVAL The path is NULL, the length is zero or the track is invalid.
+ * @return Other negative errno values from stream or codec setup.
  */
 int audio_start(const char *path, uint64_t file_size, unsigned int track_id,
 		int64_t start_media_us, atomic_t *cancel);
 
-/** Wait until the worker has prefilled the PCM ring or stopped with an error. */
+/**
+ * @brief Wait until the PCM ring is full or the audio track ends.
+ *
+ * @retval 0 Prefill is complete or the producer reached the end of the track.
+ * @retval -ECANCELED Playback was cancelled.
+ * @retval -ENODEV Audio support is unavailable.
+ * @return Other negative errno values from the audio worker.
+ */
 int audio_wait_prefill(void);
 
 /**
- * @brief Start codec DMA after the first video frame has been latched.
+ * @brief Start the audio clock for the selected segment.
  *
- * @retval 0 Success. Check audio_active() to see whether any PCM blocks exist
- *           (an audio track at/after its end can finish without starting DMA).
- * @return Negative errno on codec failure.
+ * Wait for prefill before calling this function.
+ *
+ * @retval 0 Output started or the segment contains no remaining PCM.
+ * @retval -ECANCELED Playback was cancelled.
+ * @retval -EINVAL Output is unconfigured or already active.
+ * @retval -ENODEV Audio support is unavailable.
+ * @return Other negative errno values from the decoder or codec.
  */
 int audio_begin(void);
 
-/** True once audio DMA has started and not been stopped. */
+/**
+ * @brief Check whether the current segment started audio DMA.
+ *
+ * @retval true DMA started and the output has not been stopped.
+ * @retval false No audio clock is active.
+ */
 bool audio_active(void);
 
-/** True once all decoded PCM has been submitted and played out. */
+/**
+ * @brief Check whether the audio segment has drained.
+ *
+ * @retval true The segment had no PCM or its final DMA block completed.
+ * @retval false The segment has not drained or the output has been reset.
+ */
 bool audio_finished(void);
 
-/** Current continuous playback media time in microseconds since segment start. */
+/**
+ * @brief Read the current audio master clock.
+ *
+ * @return Microseconds since the segment started, or zero before playback.
+ */
 int64_t audio_elapsed_us(void);
 
-/** Latched audio error, or 0. */
+/**
+ * @brief Estimate the audio clock at a recent system cycle count.
+ *
+ * The clock stops advancing during pause or underrun silence.
+ *
+ * @param cycle Timestamp in the same 32-bit cycle counter as k_cycle_get_32().
+ *
+ * @return Microseconds since the segment started, or zero if no interval matches.
+ */
+int64_t audio_at_cycle(uint32_t cycle);
+
+/**
+ * @brief Check DMA progress and read the first audio error.
+ *
+ * @retval 0 No error has been recorded.
+ * @retval -ETIMEDOUT DMA completion notifications stopped.
+ * @return Other negative errno values from decoding or playback.
+ */
 int audio_error(void);
 
-/** Notify the audio module that pause/resume was requested. */
+/**
+ * @brief Request a pause or resume at a DMA block boundary.
+ *
+ * Already queued blocks finish before the change takes effect.
+ *
+ * @param paused True to queue silence, false to resume PCM output.
+ */
 void audio_set_paused(bool paused);
 
-/** True when pause was requested and queued DMA blocks have drained. */
+/**
+ * @brief Check whether playback has drained the queued media blocks.
+ *
+ * @retval true A pause is pending and no queued block contains media samples.
+ * @retval false Playback is unpaused or media samples are still queued.
+ */
 bool audio_pause_settled(void);
 
 /**
- * @brief Commit a pause request after queued media DMA blocks have drained.
+ * @brief Freeze the video tail clock after audio has drained.
  *
- * The codec DMA continues with silence blocks so resume does not restart or
- * reinitialize the DAC. Call from the playback thread.
+ * Call from the playback thread once the pause has settled.
  */
 void audio_commit_pause(void);
 
-/** Switch the next audio block boundary back to PCM after a committed pause. */
+/**
+ * @brief Resume the video tail clock after a committed pause.
+ *
+ * Call from the playback thread after clearing the pause request.
+ */
 void audio_resume(void);
 
+/**
+ * @brief Read playback counters and output state.
+ *
+ * @param[out] stats Destination for the snapshot, or NULL to skip the read.
+ */
 void audio_get_stats(struct audio_stats *stats);
 
-/** Stop DMA/worker, release the audio file and reset module state. */
+/**
+ * @brief Stop DMA, join the audio worker and close the source.
+ *
+ * Read the final counters and error before stopping. This call clears both.
+ */
 void audio_stop(void);
 
 #endif /* VIDEO_PLAYER_AUDIO_H_ */

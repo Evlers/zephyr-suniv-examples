@@ -14,19 +14,19 @@
 #include <zephyr/media/aac.h>
 #include <zephyr/media/mp4.h>
 #include <zephyr/sys/atomic.h>
+#include <zephyr/sys/ring_buffer.h>
 #include <zephyr/sys/util.h>
 
 #include "audio_internal.h"
 #include "audio_stream.h"
+#include "pcm_timeline.h"
 #include "media_time.h"
 #include "video_file.h"
 
 #if VIDEO_AUDIO_DEVICE
 
 #define AUDIO_RING_BYTES     65536U
-#define AUDIO_RING_MASK      (AUDIO_RING_BYTES - 1U)
-#define AUDIO_PENDING_BYTES  (AUDIO_MAX_BLOCK * 2U)
-#define AUDIO_PREFILL_BLOCKS 6U
+#define AUDIO_PENDING_BYTES  AUDIO_MAX_BLOCK
 #define AUDIO_THREAD_STACK   8192
 #define AUDIO_THREAD_PRIO    6
 
@@ -35,7 +35,6 @@ struct audio_stream_state {
 	uint32_t channels;
 	uint32_t block_samples;
 	uint32_t block_bytes;
-	uint32_t prefill_bytes;
 	uint32_t aac_frames;
 	uint64_t decode_us;
 	uint32_t duration_ms;
@@ -62,9 +61,7 @@ static union mp4_workspace audio_demux;
 static uint64_t source_size;
 static uint64_t source_pos = UINT64_MAX;
 
-static uint8_t ring_buf[AUDIO_RING_BYTES] __aligned(32);
-static uint32_t ring_rd;
-static uint32_t ring_wr;
+RING_BUF_DECLARE(pcm_ring, AUDIO_RING_BYTES);
 static bool ring_eof;
 
 static uint8_t read_buf[AUDIO_MAX_AAC_BYTES] __aligned(32);
@@ -105,7 +102,7 @@ static bool ring_is_eof(void)
 static bool ring_has_data(void)
 {
 	k_spinlock_key_t key = k_spin_lock(&ring_lock);
-	bool has_data = ring_wr != ring_rd;
+	bool has_data = !ring_buf_is_empty(&pcm_ring);
 
 	k_spin_unlock(&ring_lock, key);
 	return has_data;
@@ -124,8 +121,7 @@ static void ring_reset(void)
 {
 	k_spinlock_key_t key = k_spin_lock(&ring_lock);
 
-	ring_rd = 0;
-	ring_wr = 0;
+	ring_buf_reset(&pcm_ring);
 	ring_eof = false;
 	k_spin_unlock(&ring_lock, key);
 	atomic_clear(&prefill_done);
@@ -133,114 +129,70 @@ static void ring_reset(void)
 	k_sem_reset(&space_sem);
 }
 
+/* Start the media clock only once the producer would block on the next
+ * full DMA block. Otherwise the high-priority decoder competes with the
+ * first video frames while still building its initial reserve. Short tracks
+ * wake the waiter at EOF regardless of the amount already buffered.
+ */
 static void signal_prefill_if_ready(uint32_t used)
 {
-	if (!atomic_get(&prefill_done) && used >= stream.prefill_bytes) {
+	if (!atomic_get(&prefill_done) && AUDIO_RING_BYTES - used < stream.block_bytes) {
 		atomic_set(&prefill_done, 1);
 		k_sem_give(&prefill_sem);
 	}
 }
 
-/* Write one complete PCM block. Blocks are emitted only at block_bytes
- * boundaries, so the consumer sees aligned blocks until the final partial
- * block, which is published together with ring_eof.
- */
-static int ring_write_block(const uint8_t *block, uint32_t bytes)
+/* Publish the last bytes and EOF atomically, even for an exact block boundary. */
+static int ring_write(const uint8_t *block, uint32_t bytes, bool final)
 {
-	for (;;) {
-		if (audio_is_cancelled()) {
-			return -ECANCELED;
-		}
+	while (!audio_is_cancelled()) {
 		k_spinlock_key_t key = k_spin_lock(&ring_lock);
-		uint32_t used = ring_wr - ring_rd;
-		uint32_t space = AUDIO_RING_BYTES - used;
 
-		if (space >= bytes) {
-			uint32_t pos = ring_wr & AUDIO_RING_MASK;
-			size_t first = MIN((size_t)bytes, (size_t)(AUDIO_RING_BYTES - pos));
+		if (ring_buf_space_get(&pcm_ring) >= bytes) {
+			uint32_t n = bytes ? ring_buf_put(&pcm_ring, block, bytes) : 0U;
+			uint32_t used = ring_buf_size_get(&pcm_ring);
 
-			memcpy(ring_buf + pos, block, first);
-			if (bytes > first) {
-				memcpy(ring_buf, block + first, bytes - first);
-			}
-			ring_wr += bytes;
-			used += bytes;
+			ring_eof = final;
 			k_spin_unlock(&ring_lock, key);
+			if (n != bytes) {
+				return -EIO;
+			}
 			signal_prefill_if_ready(used);
+			if (final) {
+				k_sem_give(&prefill_sem);
+			} else if (used >= 2U * bytes && used + bytes <= AUDIO_RING_BYTES &&
+				   atomic_get(&prefill_done)) {
+				/* After an I/O stall the higher-priority AAC worker can
+				 * monopolize the CPU for an entire ring refill. Once both
+				 * DMA slots have a reserve, let video run between packets.
+				 * A full ring already blocks on the space semaphore.
+				 */
+				k_sleep(K_TICKS(1));
+			}
 			return 0;
 		}
 		k_spin_unlock(&ring_lock, key);
 		k_sem_take(&space_sem, K_MSEC(20));
 	}
+	return -ECANCELED;
 }
 
-static int ring_write_final(const uint8_t *partial, size_t bytes)
+uint32_t audio_stream_take_block(uint8_t *dst, uint32_t bytes, bool *eof)
 {
-	for (;;) {
-		if (audio_is_cancelled()) {
-			ring_mark_eof();
-			return -ECANCELED;
-		}
-		k_spinlock_key_t key = k_spin_lock(&ring_lock);
-		uint32_t used = ring_wr - ring_rd;
-		uint32_t space = AUDIO_RING_BYTES - used;
-
-		if (space >= bytes) {
-			if (bytes > 0U) {
-				uint32_t pos = ring_wr & AUDIO_RING_MASK;
-				size_t first = MIN(bytes, (size_t)(AUDIO_RING_BYTES - pos));
-
-				memcpy(ring_buf + pos, partial, first);
-				if (bytes > first) {
-					memcpy(ring_buf, partial + first, bytes - first);
-				}
-				ring_wr += (uint32_t)bytes;
-				used += (uint32_t)bytes;
-			}
-			ring_eof = true;
-			k_spin_unlock(&ring_lock, key);
-			signal_prefill_if_ready(used);
-			k_sem_give(&prefill_sem);
-			return 0;
-		}
-		k_spin_unlock(&ring_lock, key);
-		k_sem_take(&space_sem, K_MSEC(20));
-	}
-}
-
-static bool ring_take_block(uint8_t *dst, uint32_t bytes)
-{
-	bool have = false;
 	k_spinlock_key_t key = k_spin_lock(&ring_lock);
-	uint32_t used = ring_wr - ring_rd;
+	uint32_t used = ring_buf_size_get(&pcm_ring);
+	uint32_t n = 0;
 
-	if (used >= bytes) {
-		uint32_t pos = ring_rd & AUDIO_RING_MASK;
-		size_t first = MIN((size_t)bytes, (size_t)(AUDIO_RING_BYTES - pos));
-
-		memcpy(dst, ring_buf + pos, first);
-		if (bytes > first) {
-			memcpy(dst + first, ring_buf, bytes - first);
-		}
-		ring_rd += bytes;
-		have = true;
-	} else if (used > 0U && ring_eof) {
-		uint32_t pos = ring_rd & AUDIO_RING_MASK;
-		size_t first = MIN((size_t)used, (size_t)(AUDIO_RING_BYTES - pos));
-
-		memcpy(dst, ring_buf + pos, first);
-		if (used > first) {
-			memcpy(dst + first, ring_buf, used - first);
-		}
-		memset(dst + used, 0, bytes - used);
-		ring_rd += used;
-		have = true;
+	if (used >= bytes || ring_eof) {
+		n = ring_buf_get(&pcm_ring, dst, MIN(bytes, used));
 	}
+	*eof = ring_eof && n == used;
 	k_spin_unlock(&ring_lock, key);
-	if (have) {
+	if (n) {
+		memset(dst + n, 0, bytes - n);
 		k_sem_give(&space_sem);
 	}
-	return have;
+	return n;
 }
 
 static int emit_bytes(const uint8_t *src, size_t len)
@@ -258,7 +210,7 @@ static int emit_bytes(const uint8_t *src, size_t len)
 		src += take;
 		len -= take;
 		if (pending_len == block_bytes) {
-			int rc = ring_write_block(pending_buf, block_bytes);
+			int rc = ring_write(pending_buf, block_bytes, false);
 
 			if (rc != 0) {
 				return rc;
@@ -269,10 +221,10 @@ static int emit_bytes(const uint8_t *src, size_t len)
 	return 0;
 }
 
-static int emit_silence(size_t bytes)
+static int emit_silence(uint64_t bytes)
 {
 	while (bytes > 0U) {
-		size_t chunk = MIN(bytes, sizeof(silence_block));
+		size_t chunk = MIN(bytes, (uint64_t)sizeof(silence_block));
 		int rc = emit_bytes(silence_block, chunk);
 
 		if (rc != 0) {
@@ -356,7 +308,9 @@ int audio_stream_validate(const struct mp4_track *track)
 	uint32_t rate;
 	uint32_t channels;
 
-	return configure_aac(track, &rate, &channels);
+	int rc = media_validate_time(track);
+
+	return rc ? rc : configure_aac(track, &rate, &channels);
 }
 
 static void audio_worker(void *a, void *b, void *c)
@@ -367,10 +321,16 @@ static void audio_worker(void *a, void *b, void *c)
 
 	const uint32_t sample_rate = stream.sample_rate;
 	const uint32_t channels = stream.channels;
-	const int64_t edit_end_us = track_edit_end_us(&track_info);
-	const int64_t segment_start_us = start_media_us;
-	int64_t cursor_us = segment_start_us;
+	const int64_t edit = media_rescale(track_info.edit_start, track_info.movie_timescale,
+					    sample_rate);
+	const int64_t end = media_rescale(track_edit_end_us(&track_info), 1000000, sample_rate);
+	const int64_t start = media_rescale(start_media_us, 1000000, sample_rate);
+	int64_t cursor = start;
 	uint32_t index = first_index;
+
+	if (index && index < track_info.samples) {
+		index--;
+	}
 	int error = 0;
 
 	pending_len = 0U;
@@ -403,9 +363,16 @@ static void audio_worker(void *a, void *b, void *c)
 			}
 			break;
 		}
-		int64_t sample_start_us = track_pts_us(&track_info, sample.pts);
+		if (sample.pts < -((int64_t)UINT32_MAX) ||
+		    sample.pts > (int64_t)track_info.duration + UINT32_MAX) {
+			error = -EOVERFLOW;
+			audio_note_error(error);
+			break;
+		}
+		int64_t pos = edit + media_rescale(sample.pts - track_info.edit_media_time,
+						    track_info.timescale, sample_rate);
 
-		if (edit_end_us > 0 && sample_start_us >= edit_end_us) {
+		if (pos >= end) {
 			break;
 		}
 		uint32_t decoded = 0;
@@ -425,76 +392,27 @@ static void audio_worker(void *a, void *b, void *c)
 			}
 			break;
 		}
-		if (decoded == 0U || decoded > AAC_DECODER_FRAME_SAMPLES) {
+		/* Decode one predecessor for overlap-add, but never play it. */
+		if (index + 1U == first_index) {
 			index++;
 			continue;
 		}
-		uint32_t valid = decoded;
-
-		if (sample.duration > 0U && track_info.timescale > 0U) {
-			uint64_t num = (uint64_t)sample.duration * sample_rate;
-			uint64_t count =
-				(num + track_info.timescale - 1U) / track_info.timescale;
-
-			if (count < valid) {
-				valid = (uint32_t)count;
-			}
-		}
-		if (edit_end_us > 0) {
-			int64_t remain_us = edit_end_us - sample_start_us;
-			uint64_t max_samples =
-				((uint64_t)remain_us * sample_rate + 999999ULL) / 1000000ULL;
-
-			if (max_samples < valid) {
-				valid = (uint32_t)max_samples;
-			}
-		}
-		if (valid == 0U) {
+		struct pcm_slice slice = pcm_slice_at(pos, decoded, sample.duration,
+						      track_info.timescale, sample_rate,
+						      cursor, edit, end);
+		if (!slice.frames) {
 			index++;
 			continue;
 		}
-		uint32_t skip = 0U;
-		int64_t out_start_us = sample_start_us;
-
-		if (sample_start_us < segment_start_us) {
-			int64_t delta_us = segment_start_us - sample_start_us;
-			uint64_t skip64 =
-				((uint64_t)delta_us * sample_rate + 999999ULL) / 1000000ULL;
-
-			if (skip64 >= valid) {
-				index++;
-				continue;
-			}
-			skip = (uint32_t)skip64;
-			out_start_us +=
-				(int64_t)(((uint64_t)skip * 1000000ULL) / sample_rate);
-		}
-		if (out_start_us > cursor_us) {
-			int64_t gap_us = out_start_us - cursor_us;
-
-			if (gap_us > 10LL * 1000000LL) {
-				error = -EBADMSG;
-				audio_note_error(error);
+		if (slice.gap) {
+			rc = emit_silence(slice.gap * channels * 2U);
+			if (rc) {
+				error = rc;
 				break;
 			}
-			uint64_t gap_samples =
-				((uint64_t)gap_us * sample_rate) / 1000000ULL;
-
-			if (gap_samples > 0U) {
-				size_t gap_bytes = (size_t)gap_samples * channels * 2U;
-
-				rc = emit_silence(gap_bytes);
-				if (rc != 0) {
-					if (rc != -ECANCELED && !audio_is_cancelled()) {
-						error = rc;
-						audio_note_error(rc);
-					}
-					break;
-				}
-				cursor_us = out_start_us;
-			}
 		}
-		uint32_t frames = valid - skip;
+		uint32_t skip = slice.skip;
+		uint32_t frames = slice.frames;
 		const uint8_t *pcm = (const uint8_t *)(pcm_buf + (size_t)skip * channels);
 		size_t bytes = (size_t)frames * channels * 2U;
 
@@ -506,21 +424,17 @@ static void audio_worker(void *a, void *b, void *c)
 			}
 			break;
 		}
-		cursor_us = out_start_us +
-			    (int64_t)(((uint64_t)frames * 1000000ULL) / sample_rate);
+		cursor += slice.gap + frames;
 		index++;
 	}
 
-	if (error == 0 && !audio_is_cancelled() && audio_shared_error() == 0) {
-		int rc = ring_write_final(pending_buf, pending_len);
-
-		if (rc == -ECANCELED) {
-			/* ring_write_final already published ring_eof. */
-		} else if (rc != 0) {
-			audio_note_error(rc);
-			ring_mark_eof();
+	if (!error && !audio_is_cancelled() && !audio_shared_error()) {
+		error = ring_write(pending_buf, pending_len, true);
+	}
+	if (error || audio_is_cancelled() || audio_shared_error()) {
+		if (error && !audio_is_cancelled()) {
+			audio_note_error(error);
 		}
-	} else {
 		ring_mark_eof();
 	}
 }
@@ -563,7 +477,9 @@ int audio_stream_start(const char *path, uint64_t file_size, unsigned int id,
 	uint32_t rate;
 	uint32_t channels;
 
-	rc = configure_aac(track, &rate, &channels);
+	rc = audio_stream_validate(track);
+	rate = aac_decoder_sample_rate(&decoder);
+	channels = aac_decoder_channels(&decoder);
 	if (rc != 0) {
 		goto fail;
 	}
@@ -572,7 +488,7 @@ int audio_stream_start(const char *path, uint64_t file_size, unsigned int id,
 
 	int64_t edit_start_us = track_edit_start_us(&track_info);
 	int64_t edit_end_us = track_edit_end_us(&track_info);
-	int64_t offset_us = start_media_us - edit_start_us;
+	int64_t offset_us = MAX(start_media_us - edit_start_us, 0LL);
 	int64_t delta_ticks = media_signed_us_to_ticks(offset_us, track_info.timescale);
 
 	if (delta_ticks > 0 && delta_ticks > INT64_MAX - track_info.edit_media_time) {
@@ -586,7 +502,7 @@ int audio_stream_start(const char *path, uint64_t file_size, unsigned int id,
 	}
 	uint32_t index = track_info.samples;
 
-	if ((uint64_t)raw_target < track_info.duration) {
+	if (start_media_us < edit_end_us && (uint64_t)raw_target < track_info.duration) {
 		rc = mp4_seek_sync(&audio_demux, id, (uint64_t)raw_target, &index);
 		if (rc == -ERANGE) {
 			index = track_info.samples;
@@ -608,8 +524,6 @@ int audio_stream_start(const char *path, uint64_t file_size, unsigned int id,
 	stream.sample_rate = rate;
 	stream.channels = channels;
 	stream.block_bytes = block_bytes;
-	stream.prefill_bytes =
-		MIN(AUDIO_RING_BYTES / 2U, AUDIO_PREFILL_BLOCKS * block_bytes);
 	stream.duration_ms = (uint32_t)(duration_us / 1000LL);
 	stream.aac_frames = 0U;
 	stream.decode_us = 0U;
@@ -652,11 +566,6 @@ int audio_stream_wait_prefill(void)
 			}
 		}
 	}
-}
-
-bool audio_stream_take_block(uint8_t *dst, uint32_t bytes)
-{
-	return ring_take_block(dst, bytes);
 }
 
 bool audio_stream_has_data(void)

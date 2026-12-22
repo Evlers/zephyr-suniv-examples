@@ -27,16 +27,32 @@
 #define AUDIO_MAX_BLOCK     (AAC_DECODER_FRAME_SAMPLES * AAC_DECODER_MAX_CHANNELS * 2U)
 #define AUDIO_MAX_ASC       64U
 
-/** True when playback stop was requested or the player cancel flag is set. */
+/**
+ * @brief Check for an audio or player stop request.
+ *
+ * @retval true A stop request is pending.
+ * @retval false The worker may continue.
+ */
 bool audio_is_cancelled(void);
 
-/** Latch the first error and wake any prefill waiter. */
+/**
+ * @brief Record the first audio error and wake the prefill waiter.
+ *
+ * @param rc Negative errno to record, or zero to wake the waiter without an error.
+ */
 void audio_note_error(int rc);
 
-/** Return the latched audio error, or zero. */
+/**
+ * @brief Read the first audio error without checking DMA progress.
+ *
+ * @retval 0 No error has been recorded.
+ * @return The first negative errno recorded for this segment.
+ */
 int audio_shared_error(void);
 
-/** Wake the audio stream prefill waiter. */
+/**
+ * @brief Wake the prefill waiter to recheck the stream state.
+ */
 void audio_stream_wake(void);
 
 #endif /* VIDEO_PLAYER_AUDIO_INTERNAL_H_ */

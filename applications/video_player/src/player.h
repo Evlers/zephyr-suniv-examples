@@ -30,6 +30,8 @@ struct progress {
 	uint32_t audio_rate, audio_channels, audio_frames, audio_blocks, audio_underruns;
 	uint64_t audio_decode_us, av_sync_abs_us;
 	uint32_t av_sync_frames, av_sync_max_us;
+	uint32_t late_dropped, clipped, video_ahead_us, video_behind_us;
+	int64_t av_sync_signed_us;
 	int audio_error;
 };
 

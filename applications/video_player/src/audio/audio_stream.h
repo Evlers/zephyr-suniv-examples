@@ -31,56 +31,99 @@ struct audio_stream_stats {
 };
 
 /**
- * @brief Validate that a track can be decoded by the AAC-LC stream producer.
+ * @brief Validate MP4 timing and configure the shared AAC decoder.
  *
- * @return 0, -ENOTSUP, or another negative configuration or parse error.
+ * Call only while the producer is stopped.
+ *
+ * @param track MP4 audio track to validate.
+ *
+ * @retval 0 The decoder accepted the track.
+ * @retval -EINVAL The timing metadata is invalid or the track is NULL.
+ * @retval -EOVERFLOW The timeline exceeds the supported range.
+ * @retval -ENOTSUP The codec, sample rate or channel count is unsupported.
+ * @return Other negative errno values from the AAC decoder.
  */
 int audio_stream_validate(const struct mp4_track *track);
 
 /**
- * @brief Open the source, configure the AAC decoder and start the worker.
+ * @brief Open the MP4 file and start the AAC producer.
  *
- * The worker pre-decodes PCM into a fixed-size ring. Call
- * audio_stream_get_info() for the resulting stream format.
+ * The worker owns its file handle until audio_stream_stop().
  *
- * @param path Absolute source path.
- * @param file_size Source file length in bytes.
- * @param track_id AAC track index in the MP4 file.
- * @param start_media_us Movie presentation time in microseconds to start at.
+ * @param path Absolute path to the MP4 file.
+ * @param file_size Source length in bytes.
+ * @param track_id Zero-based index of the AAC track.
+ * @param start_media_us Movie time in microseconds, clamped to zero if negative.
  *
- * @retval 0 Stream started.
- * @return Negative errno on source or decoder failure. The stream is stopped
- *         and any opened source is closed before returning an error.
+ * @retval 0 The producer has started.
+ * @retval -EINVAL The source or track selection is invalid.
+ * @return Other negative errno values from opening, seeking or decoder setup.
  */
 int audio_stream_start(const char *path, uint64_t file_size, unsigned int track_id,
 		       int64_t start_media_us);
 
-/** Wait until the PCM ring has prefilled or the producer stopped with an error. */
+/**
+ * @brief Wait until the PCM ring is full or the audio track ends.
+ *
+ * @retval 0 Prefill is complete or the producer reached the end of the track.
+ * @retval -ECANCELED Playback was cancelled.
+ * @return Other negative errno values from the audio worker.
+ */
 int audio_stream_wait_prefill(void);
 
 /**
- * @brief Take one PCM block for the codec DMA.
+ * @brief Consume one PCM block for the codec.
  *
- * Before EOF only complete blocks are returned; after EOF the final partial
- * block is zero padded. Taking a block releases space in the ring.
+ * Before EOF only complete blocks are returned. The last partial block is zero-padded.
  *
- * @return True when a block was filled, false when no complete data is ready.
+ * @param[out] dst Destination with room for one complete DMA block.
+ * @param bytes Configured DMA block size in bytes.
+ * @param[out] eof True when no more PCM follows this read.
+ *
+ * @return Valid PCM bytes excluding padding, or zero if no block is available.
  */
-bool audio_stream_take_block(uint8_t *dst, uint32_t bytes);
+uint32_t audio_stream_take_block(uint8_t *dst, uint32_t bytes, bool *eof);
 
-/** True when the ring currently holds unread bytes. */
+/**
+ * @brief Check for unread PCM in the ring.
+ *
+ * @retval true The ring contains at least one byte.
+ * @retval false The ring is empty.
+ */
 bool audio_stream_has_data(void);
 
-/** True once the producer has published end of stream or stopped. */
+/**
+ * @brief Check whether the producer has finished writing PCM.
+ *
+ * @retval true The producer has finished, possibly with unread data in the ring.
+ * @retval false The producer has not published the end of the stream.
+ */
 bool audio_stream_is_eof(void);
 
+/**
+ * @brief Read the decoded PCM format and track duration.
+ *
+ * @param[out] info Destination for the stream format and duration.
+ */
 void audio_stream_get_info(struct audio_stream_info *info);
+
+/**
+ * @brief Read the AAC producer counters and stream format.
+ *
+ * @param[out] stats Destination for the snapshot.
+ */
 void audio_stream_get_stats(struct audio_stream_stats *stats);
 
-/** Wake a blocked prefill waiter after an error is latched. */
+/**
+ * @brief Wake the prefill waiter to recheck the stream state.
+ */
 void audio_stream_wake(void);
 
-/** Stop the worker, close the source and reset the PCM ring and statistics. */
+/**
+ * @brief Join the producer, close the file and reset the PCM ring.
+ *
+ * Request cancellation before joining a producer that may be waiting for ring space.
+ */
 void audio_stream_stop(void);
 
 #endif /* VIDEO_PLAYER_AUDIO_STREAM_H_ */

@@ -82,9 +82,9 @@ int screen_open(uint32_t width, uint32_t height, bool *wb)
 	return 0;
 }
 
-int screen_show(const struct picture *pic)
+static struct suniv_display_frame source_frame(const struct picture *pic)
 {
-	struct suniv_display_frame frame = {
+	return (struct suniv_display_frame){
 		.fmt = SUNIV_DISPLAY_FMT_NV12_TILED,
 		.data = {pic->y, pic->uv},
 		.stride = {pic->pitch, pic->pitch},
@@ -93,6 +93,29 @@ int screen_show(const struct picture *pic)
 		.color_range =
 			pic->full_range ? SUNIV_DISPLAY_RANGE_FULL : SUNIV_DISPLAY_RANGE_LIMITED,
 	};
+}
+
+int screen_prepare(struct picture *pic)
+{
+#ifdef CONFIG_VIDEO_PLAYER_WRITEBACK
+	if (writeback && !pic->writeback_ready) {
+		struct suniv_display_frame frame = source_frame(pic);
+		int rc = suniv_display_writeback_scaled(lcd, &frame, w, h, rgb[next],
+							sizeof(rgb[next]));
+
+		if (rc) {
+			return rc;
+		}
+		pic->writeback_ready = true;
+	}
+#else
+	ARG_UNUSED(pic);
+#endif
+	return 0;
+}
+
+int screen_show(struct picture *pic)
+{
 #ifdef CONFIG_VIDEO_PLAYER_WRITEBACK
 	if (writeback) {
 		struct suniv_display_plane_cfg cfg = {
@@ -106,8 +129,8 @@ int screen_show(const struct picture *pic)
 			.priority = 1,
 			.global_alpha = 255,
 		};
-		int rc = suniv_display_writeback_scaled(lcd, &frame, w, h, rgb[next],
-							sizeof(rgb[next]));
+		int rc = screen_prepare(pic);
+
 		if (!rc) {
 			rc = suniv_display_plane_configure(lcd, LAYER, &cfg);
 		}
@@ -117,6 +140,8 @@ int screen_show(const struct picture *pic)
 		return rc;
 	}
 #endif
+	struct suniv_display_frame frame = source_frame(pic);
+
 	return suniv_display_present_scaled(lcd, LAYER, &frame, x, y, w, h);
 }
 

@@ -17,6 +17,7 @@
 struct display_result {
 	int error;
 	uint32_t edge;
+	int64_t audio_us;
 	uint32_t elapsed_us;
 };
 

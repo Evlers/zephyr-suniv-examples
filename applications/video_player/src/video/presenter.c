@@ -8,6 +8,7 @@
 
 #include <errno.h>
 #include <zephyr/kernel.h>
+#include "audio.h"
 #include "display.h"
 #include "presenter.h"
 
@@ -22,6 +23,7 @@ static void present(void)
 
 	outcome.error = screen_show(&pending);
 	outcome.edge = screen_edge(&period);
+	outcome.audio_us = audio_active() ? audio_at_cycle(outcome.edge) : -1;
 	outcome.elapsed_us = k_cyc_to_us_floor32(k_cycle_get_32() - begin);
 }
 

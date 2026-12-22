@@ -38,7 +38,7 @@ struct timeline {
 	bool started, resumed;
 	uint32_t edge;
 	uint64_t cycles;
-	int64_t first_pts, last_pts;
+	int64_t last_pts;
 };
 
 static void publish(struct progress *stats, int64_t start)
@@ -52,7 +52,9 @@ static void publish(struct progress *stats, int64_t start)
 	stats->audio_blocks = audio.dma_blocks;
 	stats->audio_underruns = audio.underruns;
 	stats->audio_decode_us = audio.decode_us;
-	stats->audio_error = audio.error;
+	if (audio.error) {
+		stats->audio_error = audio.error;
+	}
 	stats->elapsed_ms = k_uptime_get() - start;
 	k_mutex_lock(&lock, K_FOREVER);
 	status = *stats;
@@ -84,6 +86,13 @@ static int wait_control(struct timeline *clock, int64_t delay_us, int32_t *targe
 		}
 		k_mutex_unlock(&lock);
 
+		if (audio_master) {
+			int err = audio_error();
+
+			if (err) {
+				return err;
+			}
+		}
 		bool draining = false;
 
 		if (hold) {
@@ -100,8 +109,8 @@ static int wait_control(struct timeline *clock, int64_t delay_us, int32_t *targe
 				}
 			}
 			if (!draining) {
-				k_sem_take(&wake, K_FOREVER);
-				if (clock->started) {
+				k_sem_take(&wake, audio_master ? K_MSEC(20) : K_FOREVER);
+				if (clock->started || delay_us) {
 					uint32_t period = 0;
 
 					clock->edge = screen_edge(&period);
@@ -112,16 +121,15 @@ static int wait_control(struct timeline *clock, int64_t delay_us, int32_t *targe
 		} else if (audio_master) {
 			audio_resume();
 		}
-		if (!wait_time || !clock->started) {
+		if (!wait_time || (!clock->started && !audio_master && !delay_us)) {
 			return 0;
 		}
 		if (audio_master) {
-			int err = audio_error();
-
-			if (err) {
-				return err;
-			}
 			int64_t elapsed = audio_elapsed_us();
+
+			if (elapsed >= delay_us) {
+				return 0;
+			}
 			uint32_t period = 0;
 			uint32_t edge = screen_edge(&period);
 
@@ -259,7 +267,7 @@ struct output_state {
  * keeps it for another frame. In either case the decode worker alone returns
  * the lease, after the corresponding display commit has been acknowledged.
  */
-static int complete_frame(struct output_state *out, struct progress *stats, uint32_t scale,
+static int complete_frame(struct output_state *out, struct progress *stats,
 			  int64_t start)
 {
 	struct display_result r;
@@ -290,14 +298,20 @@ static int complete_frame(struct output_state *out, struct progress *stats, uint
 	out->clock.last_pts = out->pending.pts;
 	stats->position_ms =
 		out->pending.media_us > 0 ? (uint64_t)out->pending.media_us / 1000U : 0U;
-	if (out->audio_master && audio_active()) {
+	if (out->audio_master && r.audio_us >= 0) {
 		int64_t target_us = out->pending.media_us - out->segment_start_us;
 
 		if (target_us >= 0) {
-			int64_t err_us = audio_elapsed_us() - target_us;
+			int64_t err_us = r.audio_us - target_us;
 			uint32_t abs_us = (uint32_t)(err_us >= 0 ? err_us : -err_us);
 
 			stats->av_sync_abs_us += abs_us;
+			stats->av_sync_signed_us += err_us;
+			if (err_us < 0) {
+				stats->video_ahead_us = MAX(stats->video_ahead_us, abs_us);
+			} else {
+				stats->video_behind_us = MAX(stats->video_behind_us, abs_us);
+			}
 			stats->av_sync_frames++;
 			stats->av_sync_max_us = MAX(stats->av_sync_max_us, abs_us);
 		}
@@ -383,24 +397,10 @@ static int play_segment(unsigned int id, int audio_id, uint64_t file_size,
 	if (rc) {
 		return rc;
 	}
-	bool use_audio = audio_id >= 0;
+	int64_t edit_start = track_edit_start_us(track);
+	int64_t edit_end = track_edit_end_us(track);
+	int64_t requested = (int64_t)*target * 1000LL;
 
-	if (use_audio) {
-		struct mp4_sample first_sample;
-
-		rc = mp4_sample_get(&demux, id, index, &first_sample);
-		if (rc) {
-			return rc;
-		}
-		int64_t pts_us = track_pts_us(track, first_sample.pts);
-
-		out.segment_start_us = pts_us < 0 ? 0 : pts_us;
-		rc = audio_start(path, file_size, (unsigned int)audio_id,
-				 out.segment_start_us, &stopping);
-		if (rc) {
-			return rc;
-		}
-	}
 	rc = decoder_open(track);
 	if (rc) {
 		return rc;
@@ -409,13 +409,15 @@ static int play_segment(unsigned int id, int audio_id, uint64_t file_size,
 	if (rc) {
 		return rc;
 	}
+	uint32_t expected = track->samples - index;
+	uint32_t counted = stats->frames + stats->discarded + stats->late_dropped + stats->clipped;
+
 	stats->first = index;
 	stats->parallel = IS_ENABLED(CONFIG_VIDEO_PLAYER_PIPELINE) && stats->writeback;
 	publish(stats, start);
 	mp4_reader_start(id, index, track->samples);
 	bool draining = false;
 	bool audio_master = false;
-	bool audio_begun = false;
 
 	for (;;) {
 		/* The next access unit can use the spare lease while DEFE consumes
@@ -432,7 +434,7 @@ static int play_segment(unsigned int id, int audio_id, uint64_t file_size,
 			}
 		}
 		if (out.pending.lease) {
-			rc = complete_frame(&out, stats, track->timescale, start);
+			rc = complete_frame(&out, stats, start);
 			if (rc) {
 				return rc;
 			}
@@ -449,88 +451,116 @@ static int play_segment(unsigned int id, int audio_id, uint64_t file_size,
 			continue;
 		}
 		if (rc == -ENODATA && draining) {
-			rc = wait_audio_tail(clock, target, audio_master);
-			if (rc) {
-				return rc;
-			}
-			if (audio_master) {
-				publish(stats, start);
-			}
-			return clock->started ? 0 : -EBADMSG;
+			break;
 		}
 		if (rc) {
 			return rc;
 		}
+		if (pic.pts < -((int64_t)UINT32_MAX) ||
+		    pic.pts > (int64_t)track->duration + UINT32_MAX) {
+			return -EOVERFLOW;
+		}
 		int64_t media_us = track_pts_us(track, pic.pts);
 
-		pic.media_us = media_us;
-		bool first = !clock->started;
-
-		if (first) {
-			clock->first_pts = pic.pts;
-		} else if (pic.pts < clock->last_pts) {
-			return -EBADMSG;
-		}
-		if (first && use_audio && !audio_begun) {
-			int64_t diff = media_us > out.segment_start_us
-					       ? media_us - out.segment_start_us
-					       : out.segment_start_us - media_us;
-
-			if (diff > 1000) {
-				/* The first output picture can differ from the
-				 * sync sample when B-frames are reordered. */
-				audio_stop();
-				out.segment_start_us = media_us < 0 ? 0 : media_us;
-				rc = audio_start(path, file_size, (unsigned int)audio_id,
-						 out.segment_start_us, &stopping);
+		/* Pre-roll pictures may be required as references, but must never
+		 * reach scanout outside the selected edit.
+		 */
+		if (media_us < edit_start || media_us >= edit_end) {
+			if (media_us >= edit_end) {
+				/* Output is in presentation order. The rest is outside the edit. */
+				stats->clipped = counted + expected - stats->frames -
+						 stats->discarded - stats->late_dropped;
+				rc = decoder_recycle(&pic);
 				if (rc) {
 					return rc;
 				}
+				break;
 			}
-			rc = audio_wait_prefill();
+			stats->clipped++;
+			rc = decoder_recycle(&pic);
 			if (rc) {
 				return rc;
-			}
-			out.pending = pic;
-			rc = present_submit(&pic, false);
-			if (rc) {
-				return rc;
-			}
-			rc = complete_frame(&out, stats, track->timescale, start);
-			if (rc) {
-				return rc;
-			}
-			rc = audio_begin();
-			if (rc) {
-				return rc;
-			}
-			audio_master = audio_active();
-			audio_begun = true;
-			out.audio_master = audio_master;
-			if (audio_master) {
-				publish(stats, start);
 			}
 			continue;
 		}
-		int64_t delay_us;
+		pic.media_us = media_us;
+		bool first = !clock->started;
 
-		if (audio_master) {
-			delay_us = media_us > out.segment_start_us
-					   ? media_us - out.segment_start_us
-					   : 0;
-		} else {
-			uint64_t delta = (uint64_t)pic.pts - (uint64_t)clock->first_pts;
-
-			if (delta > (uint64_t)INT32_MAX * track->timescale / 1000U) {
-				return -EOVERFLOW;
+		if (!first && pic.pts < clock->last_pts) {
+			return -EBADMSG;
+		}
+		if (first) {
+			/* Include the leading empty edit on play or a seek into the gap.
+			 * Otherwise start at the actual first reordered picture.
+			 */
+			out.segment_start_us = requested <= edit_start ? requested : media_us;
+			if (audio_id >= 0) {
+				rc = audio_start(path, file_size, (unsigned int)audio_id,
+						 out.segment_start_us, &stopping);
+				if (!rc) {
+					rc = audio_wait_prefill();
+				}
+				if (rc) {
+					stats->audio_error = rc;
+					return rc;
+				}
+				rc = wait_control(clock, 0, target, false, false);
+				if (rc) {
+					return rc;
+				}
+				if (media_us == out.segment_start_us) {
+					out.pending = pic;
+					rc = present_submit(&pic, false);
+					if (!rc) {
+						rc = complete_frame(&out, stats, start);
+					}
+					if (rc) {
+						return rc;
+					}
+				}
+				rc = audio_begin();
+				if (rc) {
+					return rc;
+				}
+				audio_master = audio_active();
+				out.audio_master = audio_master;
+				publish(stats, start);
+				if (clock->started) {
+					continue;
+				}
 			}
-			delay_us = (int64_t)(delta / track->timescale * 1000000U +
-					     (delta % track->timescale) * 1000000U /
-						     track->timescale);
+			uint32_t period;
+
+			clock->edge = screen_edge(&period);
+		}
+		int64_t delay_us = media_us - out.segment_start_us;
+
+		/* Spend available pacing time on conversion, leaving only the plane
+		 * update for the target VSYNC. With no slack the presenter still
+		 * overlaps conversion with decoding the next picture.
+		 */
+		if (audio_master && stats->writeback && audio_elapsed_us() < delay_us) {
+			uint32_t before = k_cycle_get_32();
+
+			rc = screen_prepare(&pic);
+			stats->display_us += k_cyc_to_us_floor32(k_cycle_get_32() - before);
+			if (rc) {
+				return rc;
+			}
 		}
 		rc = wait_control(clock, delay_us, target, audio_master, true);
 		if (rc) {
 			return rc;
+		}
+		/* Return the output lease, never drop compressed reference data. */
+		if (!first && audio_master && CONFIG_VIDEO_PLAYER_LATE_MS &&
+		    audio_elapsed_us() - delay_us > CONFIG_VIDEO_PLAYER_LATE_MS * 1000LL) {
+			stats->late_dropped++;
+			rc = decoder_recycle(&pic);
+			if (rc) {
+				return rc;
+			}
+			continue;
 		}
 		if (clock->resumed) {
 			out.has_previous = false;
@@ -542,12 +572,27 @@ static int play_segment(unsigned int id, int audio_id, uint64_t file_size,
 			return rc;
 		}
 		if (!stats->parallel) {
-			rc = complete_frame(&out, stats, track->timescale, start);
+			rc = complete_frame(&out, stats, start);
 			if (rc) {
 				return rc;
 			}
 		}
 	}
+	if (clock->started) {
+		rc = wait_control(clock, edit_end - out.segment_start_us,
+				  target, audio_master, true);
+		if (rc) {
+			return rc;
+		}
+	}
+	rc = wait_audio_tail(clock, target, audio_master);
+	if (rc) {
+		return rc;
+	}
+	if (audio_master) {
+		publish(stats, start);
+	}
+	return clock->started ? 0 : -EBADMSG;
 }
 
 static int play_file(struct progress *stats, int64_t start)
@@ -586,7 +631,7 @@ static int play_file(struct progress *stats, int64_t start)
 	if (!track->timescale || !track->samples) {
 		return -EBADMSG;
 	}
-	if (track->duration > (uint64_t)INT32_MAX * track->timescale / 1000U) {
+	if (media_validate_time(track)) {
 		return -EOVERFLOW;
 	}
 	if (audio_id >= 0) {
@@ -597,6 +642,7 @@ static int play_file(struct progress *stats, int64_t start)
 		} else {
 			rc = audio_validate_track(audio_track);
 			if (rc) {
+				stats->audio_error = rc;
 				return rc;
 			}
 		}
@@ -618,6 +664,8 @@ static int play_file(struct progress *stats, int64_t start)
 	while (rc == 1) {
 		rc = play_segment((unsigned int)video_id, audio_id, entry.size, stats, start,
 				  &target);
+		/* Snapshot the producer and DMA counters before teardown clears them. */
+		publish(stats, start);
 		int cleanup = close_stream();
 
 		if (cleanup) {

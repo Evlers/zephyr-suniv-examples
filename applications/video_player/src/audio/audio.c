@@ -144,8 +144,18 @@ bool audio_finished(void)
 int64_t audio_elapsed_us(void)
 {
 #if VIDEO_AUDIO_DEVICE
-	return audio_output_elapsed_us();
+	return audio_output_at(k_cycle_get_32());
 #else
+	return 0;
+#endif
+}
+
+int64_t audio_at_cycle(uint32_t cycle)
+{
+#if VIDEO_AUDIO_DEVICE
+	return audio_output_at(cycle);
+#else
+	ARG_UNUSED(cycle);
 	return 0;
 #endif
 }
@@ -153,6 +163,7 @@ int64_t audio_elapsed_us(void)
 int audio_error(void)
 {
 #if VIDEO_AUDIO_DEVICE
+	audio_output_check_progress();
 	return audio_shared_error();
 #else
 	return 0;

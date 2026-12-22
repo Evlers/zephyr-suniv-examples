@@ -19,6 +19,7 @@ struct picture {
 	const uint8_t *uv;
 	uint32_t pitch;
 	bool full_range;
+	bool writeback_ready;
 	int64_t pts;
 	/* Movie presentation time in microseconds after edit list mapping. */
 	int64_t media_us;
