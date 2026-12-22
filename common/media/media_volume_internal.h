@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Internal interface between the persistent media volume manager and the
- * optional USB MSC device backend.
+ * optional USB host and MSC device backends.
  */
 
 #ifndef MEDIA_VOLUME_INTERNAL_H_
@@ -63,31 +63,139 @@
 #error "CONFIG_USBD_MSC_LUNS_PER_INSTANCE must cover the exported volumes"
 #endif
 
-struct shell;
+#if MEDIA_HAS_USB
+/**
+ * @brief Start a fixed-supply host or prompt for manual boost activation.
+ *
+ * Called once after all volume locks and the wake semaphore are initialized.
+ */
+void media_usb_host_init(void);
 
-/** Wake the media manager thread. */
+/**
+ * @brief Check whether the USB host controller is enabled.
+ *
+ * @retval true The controller is enabled.
+ * @retval false The controller is disabled or unavailable.
+ */
+bool media_usb_host_enabled(void);
+
+/**
+ * @brief Switch host operation and optional boost under the USB volume lock.
+ *
+ * @param enable True to start the host or false to stop it.
+ *
+ * @retval 0 Requested state reached.
+ * @retval -EBUSY External input power blocks OTG.
+ * @retval -EAGAIN Previous device removal is pending.
+ * @retval -ETIMEDOUT Boost startup or device removal timed out.
+ * @return Other negative controller or regulator error.
+ */
+int media_usb_host_set_enabled(bool enable);
+
+/**
+ * @brief Serialize host transitions with mounting and disk access.
+ *
+ * @param enable True to start the host or false to unmount and stop it.
+ *
+ * @retval 0 Requested state reached.
+ * @retval -EBUSY Disk is in use or external power blocks OTG.
+ * @return Other negative unmount, host or power error.
+ */
+int media_volume_usb_set_enabled(bool enable);
+#endif /* MEDIA_HAS_USB */
+
+/**
+ * @brief Wake the media manager thread.
+ */
 void media_volume_notify(void);
 
 #if MEDIA_USB_DEVICE
-/** Initialize USB MSC device stack and proxy disks. */
+/**
+ * @brief Initialize the USB MSC device stack and proxy disks.
+ *
+ * @retval 0 Initialization succeeded.
+ * @return Negative disk registration or USB device error.
+ */
 int media_usb_msc_init(void);
 
-/** True while the USB MSC device is enabled and configured by a host. */
+/**
+ * @brief Check whether the host has configured the enabled MSC device.
+ *
+ * @retval true The host can access exported volumes.
+ * @retval false The device is disabled or not configured.
+ */
 bool media_usb_msc_active(void);
 
-/** True while at least one exported volume still holds a raw disk reference. */
+/**
+ * @brief Check for outstanding USB exports or raw disk references.
+ *
+ * @retval true At least one export is still active.
+ * @retval false All exports have been released.
+ */
 bool media_volume_any_exported(void);
 
-/** Snapshot volume state for the `usb_msc status` command. */
+/**
+ * @brief Snapshot the current state of a managed volume.
+ *
+ * @param id Volume to query.
+ * @param[out] mounted Whether the local filesystem is mounted.
+ * @param[out] exported Whether the disk is exported over USB.
+ * @param[out] ready Whether the exported disk is ready for I/O.
+ * @param[out] read_only Whether local access is read-only.
+ */
 void media_volume_get_status(enum media_volume_id id, bool *mounted, bool *exported, bool *ready,
 			     bool *read_only);
 
-/* Proxy disk operations serviced by the volume manager. */
+/**
+ * @brief Query an exported disk for the USB device backend.
+ *
+ * @param id Volume to query.
+ *
+ * @return Disk status flags, including DISK_STATUS_NOMEDIA if unavailable.
+ */
 int media_volume_export_status(enum media_volume_id id);
+
+/**
+ * @brief Read sectors from an exported disk.
+ *
+ * @param id Exported volume.
+ * @param[out] data_buf Destination buffer.
+ * @param start_sector First logical sector.
+ * @param num_sector Number of sectors to read.
+ *
+ * @retval 0 Request completed.
+ * @retval -ENODEV The exported medium is unavailable.
+ * @return Other negative disk or export error.
+ */
 int media_volume_export_read(enum media_volume_id id, uint8_t *data_buf, uint32_t start_sector,
 			     uint32_t num_sector);
+
+/**
+ * @brief Write sectors to an exported disk.
+ *
+ * @param id Exported volume.
+ * @param data_buf Source buffer.
+ * @param start_sector First logical sector.
+ * @param num_sector Number of sectors to write.
+ *
+ * @retval 0 Request completed.
+ * @retval -ENODEV The exported medium is unavailable.
+ * @return Other negative disk or export error.
+ */
 int media_volume_export_write(enum media_volume_id id, const uint8_t *data_buf,
 			      uint32_t start_sector, uint32_t num_sector);
+
+/**
+ * @brief Forward a control request to an exported disk.
+ *
+ * @param id Exported volume.
+ * @param cmd Disk control command.
+ * @param[in,out] buff Command-specific argument or NULL if unused.
+ *
+ * @retval 0 Request completed.
+ * @retval -ENODEV The exported medium is unavailable.
+ * @return Other negative disk or export error.
+ */
 int media_volume_export_ioctl(enum media_volume_id id, uint8_t cmd, void *buff);
 #endif /* MEDIA_USB_DEVICE */
 

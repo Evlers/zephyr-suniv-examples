@@ -38,7 +38,6 @@
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/audio/suniv_codec.h>
-#include <zephyr/drivers/regulator.h>
 #include <zephyr/kernel.h>
 #include <zephyr/shell/shell.h>
 #include <zephyr/sys/atomic.h>
@@ -50,9 +49,6 @@
 
 #if defined(CONFIG_FILE_SYSTEM)
 #include <zephyr/fs/fs.h>
-#endif
-#if defined(CONFIG_UHC_MUSB_SUNIV)
-#include <zephyr/usb/usbh.h>
 #endif
 
 #define AUDIO_BLOCK_SIZE 4096U
@@ -107,22 +103,6 @@ static atomic_t last_result;
 static struct audio_job audio_job;
 static K_SEM_DEFINE(audio_job_sem, 0, 1);
 
-#if defined(CONFIG_UHC_MUSB_SUNIV)
-#define AUDIO_HAS_USB_HOST 1
-USBH_CONTROLLER_DEFINE(audio_host, DEVICE_DT_GET(DT_NODELABEL(zephyr_uhc0)));
-#else
-#define AUDIO_HAS_USB_HOST 0
-#endif
-
-#if defined(CONFIG_REGULATOR_BQ24259) && \
-	DT_NODE_HAS_STATUS(DT_NODELABEL(bq24259_otg), okay)
-#define AUDIO_HAS_OTG_BOOST 1
-static const struct device *const otg_boost =
-	DEVICE_DT_GET(DT_NODELABEL(bq24259_otg));
-#else
-#define AUDIO_HAS_OTG_BOOST 0
-#endif
-
 #if defined(CONFIG_FILE_SYSTEM) && defined(CONFIG_FAT_FILESYSTEM_ELM) && \
 	DT_NODE_EXISTS(DT_NODELABEL(ddr_fat_disk)) && \
 	DT_NODE_EXISTS(DT_NODELABEL(ddr_fat_mem))
@@ -149,55 +129,6 @@ static int audio_ddr_fat_init(void)
 }
 #else
 #define AUDIO_HAS_DDR_FAT 0
-#endif
-
-#if AUDIO_HAS_OTG_BOOST
-static void otg_boost_work_handler(struct k_work *work);
-
-static K_WORK_DELAYABLE_DEFINE(otg_boost_work, otg_boost_work_handler);
-
-static void otg_boost_work_handler(struct k_work *work)
-{
-	int ret;
-
-	ARG_UNUSED(work);
-
-	ret = regulator_enable(otg_boost);
-	if (ret == 0 || ret == -EALREADY) {
-		printk("audio: USB OTG boost on\n");
-		return;
-	}
-	if (ret == -EBUSY) {
-		printk("audio: USB OTG boost waits for external VBUS\n");
-		(void)k_work_reschedule(&otg_boost_work, K_MSEC(1000));
-		return;
-	}
-	printk("audio: USB OTG boost failed (%d)\n", ret);
-}
-#endif
-
-#if AUDIO_HAS_USB_HOST
-static void audio_usb_host_start(void)
-{
-	int ret;
-
-#if AUDIO_HAS_OTG_BOOST
-	(void)k_work_reschedule(&otg_boost_work, K_NO_WAIT);
-#endif
-	ret = usbh_init(&audio_host);
-	if (ret == 0) {
-		ret = usbh_enable(&audio_host);
-	}
-	if (ret != 0) {
-		printk("audio: USB host init failed: %d\n", ret);
-#if AUDIO_HAS_OTG_BOOST
-		(void)k_work_cancel_delayable(&otg_boost_work);
-		(void)regulator_disable(otg_boost);
-#endif
-		return;
-	}
-	printk("audio: USB host enabled\n");
-}
 #endif
 
 static void audio_note_error(int ret)
@@ -826,9 +757,6 @@ int main(void)
 
 #if AUDIO_HAS_DDR_FAT
 	(void)audio_ddr_fat_init();
-#endif
-#if AUDIO_HAS_USB_HOST
-	audio_usb_host_start();
 #endif
 	(void)media_volume_init();
 

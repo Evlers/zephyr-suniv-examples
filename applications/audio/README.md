@@ -37,6 +37,27 @@ west build -p always -b evlers_reel/f1c100s \
 新盘。必须电池供电且 Type-C 口不能有外部 VBUS；U 盘走 Type-C OTG 转接头，
 串口走独立的 CH343。支持 512 B 扇区的 FAT16/FAT32/exFAT。
 
+Reel 启动后等待手动开启 Host。FEL 下载完成后保持电池和 CH343 连接，拔掉
+连接电脑的 Type-C 数据线，再按下面的顺序操作。不要在升压期间接回电脑。
+
+```text
+usb on
+# 用 OTG 转接头接入 U 盘，等串口打印 media: /USB: mounted (read-only)
+usb
+fs ls /USB:/
+audio play /USB:/TEST.WAV
+```
+
+检测到外部输入时会拒绝启动。拔线后可以再次执行 `usb on`。重复执行
+不会重启已工作的 Host。`usb` 和 `usb status` 只查询状态。
+`otg=on` 表示芯片已进入升压模式，`usb-stack=ready` 表示控制器已启用。
+`msc: no device` 表示尚无就绪的磁盘。若已列出磁盘型号和容量但仍显示
+`/USB: not mounted`，等待挂载完成，持续失败时检查文件系统和扇区大小。
+
+结束使用时先执行 `audio stop`，再执行 `usb off`。U 盘仍被占用时会返回
+`-EBUSY`，不会强制卸载。成功后 `/USB:` 已卸载，Host 停止，Reel 释放升压。
+接回电脑前请确认 `usb status` 显示 `otg=off`。再次使用 U 盘时执行 `usb on`。
+
 ### MangoPi R3 — TF 卡
 
 ```sh
@@ -98,6 +119,7 @@ west build -p always -b mangopi_r3/f1c200s \
 audio play <path> [loop]               # 异步开始播放，如 audio play /SD:/TEST.WAV
 audio status                           # 当前文件、last_result 与 app/driver 计数器
 audio stop                             # 停止并等待 worker 收尾（最长 3 s）
+usb on | off | status                  # 开启、关闭或查询 USB Host
 fs ls /                                # 列出已挂载卷（SD:、USB:、DDR:）
 fs ls /SD:                             # 用 Zephyr fs shell 浏览卷内文件
 usb_msc status                         # USB MSC 设备模式：共享状态与卷状态

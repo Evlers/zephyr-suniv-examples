@@ -21,6 +21,7 @@
 #include <zephyr/usb/class/usbh_msc.h>
 #endif
 
+#include "media_volume.h"
 #include "mjpeg_player.h"
 #include "mjpeg_streams.h"
 #include "video_common.h"
@@ -478,7 +479,13 @@ static int cmd_mjpeg_bench(const struct shell *sh, size_t argc, char **argv)
 		shell_error(sh, "stop playback before benchmarking");
 		return -EBUSY;
 	}
-	ret = mjpeg_bench_locked(sh, argc, argv, buf, capacity);
+	ret = media_volume_acquire_usb_disk();
+	if (ret == 0) {
+		ret = mjpeg_bench_locked(sh, argc, argv, buf, capacity);
+		media_volume_release(MEDIA_VOLUME_USB);
+	} else {
+		shell_error(sh, "USB disk unavailable (%d)", ret);
+	}
 	mjpeg_player_release_output(false);
 	return ret;
 #else

@@ -36,8 +36,9 @@ applications/video_player/
 
 音频模块按“源流生产—PCM ring—codec 输出/时钟”分层；视频模块按解码、显示和
 呈现栅栏分层；`player.c` 只负责串联播放会话与音画时钟。公共的 MP4 读取、
-编辑列表呈现时间换算、AVC 样本 NAL 长度归一化、文件缓冲和 USB 辅助代码位于
-[common/video](../../common/video)；AAC 解码器和 MP4 解封装库分别位于
+编辑列表呈现时间换算、AVC 样本 NAL 长度归一化、文件缓冲位于
+[common/video](../../common/video)。卷管理和 USB 主机、设备支持位于
+[common/media](../../common/media)。AAC 解码器和 MP4 解封装库分别位于
 `zephyr-components/libs/media/aac` 与 `zephyr-components/libs/media/mp4`。
 
 ## 构建
@@ -59,6 +60,8 @@ Nano 的 devicetree 未使能内部 codec，构建后自动只播放视频轨道
 
 Reel 使用 U 盘时，选择 USB Host 配置。通过电池供电，让板上 OTG 升压电路
 为 U 盘提供 VBUS。不要同时在 Type-C 口接外部 VBUS。使用独立串口控制。
+Reel 启动后先拔掉电脑数据线，执行 `usb on`，接入 OTG 转接头和 U 盘。
+等到 `/USB: mounted` 后再播放。用 `usb` 查看升压、Host、MSC 和挂载状态。
 
 ```sh
 west build -p always -b evlers_reel/f1c100s -d build/player-reel-usb \
@@ -67,7 +70,7 @@ west build -p always -b evlers_reel/f1c100s -d build/player-reel-usb \
     -DEXTRA_DTC_OVERLAY_FILE=boards/evlers_reel_usb_host.overlay
 ```
 
-R3 的 USB Host 配置使用 `boards/mangopi_r3_usb_host.overlay`，需为板子和
+R3 自动启动 Host，使用 `boards/mangopi_r3_usb_host.overlay`，需为板子和
 U 盘提供合适的 5 V 电源。U 盘支持 FAT16/FAT32/exFAT，逻辑扇区 512 字节。
 选择 USB Host 角色时不支持 TF/DDR 写入：`/SD:` 与 `/USB:` 卷都以只读标志
 常驻挂载，`fs` 写操作返回 `-EROFS`。`CONFIG_FILE_SYSTEM_SHELL=y` 提供 `fs`
@@ -139,7 +142,10 @@ player play /SD:/clip.mp4 2000
   codec DMA，不关闭 DAC 或重配音频通道；恢复时在块边界淡入并从 PCM ring
   继续播放，暂停期间媒体时钟不前进。视频正常结束时若音频尚未播完，会保持
   最后一帧直到音频播完，再返回 `state=idle result=0`。
-- USB Host 构建可用 `player usb` 查询设备，`player play /USB:/clip.mp4` 播放。
+- USB Host 构建用 `usb on` 启动，`usb` 或 `usb status` 查询状态，
+  `player play /USB:/clip.mp4` 播放。先执行 `player stop`，再用 `usb off`
+  卸载 U 盘并停止 Host。U 盘占用时返回 `-EBUSY`。Reel 会释放升压，接回电脑前
+  确认 `otg=off`。R3 的直供 VBUS 保持通电。
 - `fs ls /` 列出卷，`fs ls /SD:` 或 `fs ls /USB:` 浏览文件，`fs cat`
   读取文件；默认/设备构建的 `/SD:` 可读写，USB Host 构建的 `/SD:` 与 `/USB:`
   为只读挂载，写入、创建和删除返回 `-EROFS`。

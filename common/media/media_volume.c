@@ -279,6 +279,51 @@ static int volume_unmount_locked(struct media_volume *v)
 	return ret;
 }
 
+#if MEDIA_HAS_USB
+int media_volume_usb_set_enabled(bool enable)
+{
+	struct media_volume *v = volume_by_id(MEDIA_VOLUME_USB);
+	int ret = 0;
+
+	/* Exclude the mount worker and new opens through the whole transition.
+	 * The USB bus thread never takes the volume lock.
+	 */
+	k_mutex_lock(&v->lock, K_FOREVER);
+	if (!enable) {
+		if (v->active != 0U || (v->mounted && volume_manager_shell_busy())) {
+			ret = -EBUSY;
+		} else {
+			ret = volume_unmount_locked(v);
+		}
+	}
+	if (ret == 0) {
+		ret = media_usb_host_set_enabled(enable);
+		v->next_try_ms = 0;
+	}
+	k_mutex_unlock(&v->lock);
+	media_volume_notify();
+	return ret;
+}
+
+int media_volume_acquire_usb_disk(void)
+{
+	struct media_volume *v = volume_by_id(MEDIA_VOLUME_USB);
+	int ret = media_volume_init();
+
+	if (ret != 0) {
+		return ret;
+	}
+	k_mutex_lock(&v->lock, K_FOREVER);
+	if (!media_usb_host_enabled() || !usbh_msc_ready()) {
+		ret = -ENODEV;
+	} else {
+		v->active++;
+	}
+	k_mutex_unlock(&v->lock);
+	return ret;
+}
+#endif /* MEDIA_HAS_USB */
+
 #if MEDIA_HAS_SD
 static int volume_check_sd(struct media_volume *v)
 {
@@ -341,6 +386,9 @@ static int volume_mount_locked(struct media_volume *v)
 	if (v->id == MEDIA_VOLUME_USB) {
 		struct usbh_msc_info info;
 
+		if (!media_usb_host_enabled()) {
+			return -ENODEV;
+		}
 		ret = usbh_msc_get_info(&info);
 		if (ret != 0) {
 			return ret;
@@ -373,6 +421,7 @@ static int volume_mount_locked(struct media_volume *v)
 			(void)volume_unmount_locked(v);
 			return ret != 0 ? ret : -ENODEV;
 		}
+		printk("media: %s mounted (read-only)\n", v->mount_point);
 	}
 #endif
 #if MEDIA_HAS_SD
@@ -425,7 +474,7 @@ static void volume_refresh_locked(struct media_volume *v)
 	}
 
 #if MEDIA_HAS_USB
-	if (v->id == MEDIA_VOLUME_USB && !usbh_msc_ready()) {
+	if (v->id == MEDIA_VOLUME_USB && (!media_usb_host_enabled() || !usbh_msc_ready())) {
 		/* Cheap readiness poll; mount as soon as a disk appears. */
 		v->next_try_ms = 0;
 		return;
@@ -854,6 +903,9 @@ int media_volume_init(void)
 				 (v->read_only ? FS_MOUNT_FLAG_READ_ONLY : 0U);
 		v->backoff_ms = MEDIA_RETRY_MIN_MS;
 	}
+#if MEDIA_HAS_USB
+	media_usb_host_init();
+#endif
 	k_thread_create(&media_thread, media_stack,
 			K_THREAD_STACK_SIZEOF(media_stack), media_thread_fn,
 			NULL, NULL, NULL, 8, 0, K_NO_WAIT);

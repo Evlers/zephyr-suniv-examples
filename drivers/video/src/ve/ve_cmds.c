@@ -12,16 +12,7 @@
 #include <zephyr/drivers/video/suniv_ve.h>
 #include <zephyr/shell/shell.h>
 
-#include "ve_usb.h"
 #include "video_common.h"
-
-static int cmd_ve_usb(const struct shell *sh, size_t argc, char **argv)
-{
-	ARG_UNUSED(argc);
-	ARG_UNUSED(argv);
-
-	return ve_usb_status(sh);
-}
 
 static int cmd_ve_info(const struct shell *sh, size_t argc, char **argv)
 {
@@ -73,8 +64,6 @@ SHELL_STATIC_SUBCMD_SET_CREATE(ve_cmds,
 	SHELL_CMD(info, NULL, "Show VE version, PLL and IRQ counters",
 		  cmd_ve_info),
 	SHELL_CMD(reset, NULL, "Toggle the VE reset line", cmd_ve_reset),
-	SHELL_CMD(usb, NULL, "Show USB host and mass storage status",
-		  cmd_ve_usb),
 	SHELL_SUBCMD_SET_END);
 
 SHELL_CMD_REGISTER(ve, &ve_cmds, "Video engine diagnostics", NULL);

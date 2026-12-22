@@ -12,7 +12,6 @@
 #include <zephyr/shell/shell.h>
 #include "media_volume.h"
 #include "player.h"
-#include "ve_usb.h"
 
 static int32_t position(const char *s)
 {
@@ -125,14 +124,6 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
-static int cmd_usb(const struct shell *sh, size_t argc, char **argv)
-{
-	ARG_UNUSED(argc);
-	ARG_UNUSED(argv);
-
-	return ve_usb_status(sh);
-}
-
 SHELL_STATIC_SUBCMD_SET_CREATE(
 	player_cmds,
 	SHELL_CMD_ARG(play, NULL, "Play MP4: play <path> [ms]", cmd_play, 2, 1),
@@ -141,14 +132,12 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 	SHELL_CMD_ARG(seek, NULL, "Seek to position: seek <ms>", cmd_seek, 2, 0),
 	SHELL_CMD(stop, NULL, "Stop playback", cmd_stop),
 	SHELL_CMD(status, NULL, "Show playback state and statistics", cmd_status),
-	SHELL_CMD(usb, NULL, "Show USB host and mass storage status", cmd_usb),
 	SHELL_SUBCMD_SET_END);
 
 SHELL_CMD_REGISTER(player, &player_cmds, "MP4/AVC video player", NULL);
 
 int main(void)
 {
-	ve_usb_init();
 	(void)media_volume_init();
 	printk("MP4 AVC/AAC player ready. Run player play /SD:/clip.mp4\n");
 	return 0;

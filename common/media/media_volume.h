@@ -23,9 +23,10 @@ enum media_volume_id {
  * @brief Start the background volume manager.
  *
  * Mounts the available `/SD:`, `/USB:` and `/DDR:` volumes and keeps them
- * mounted across media removal and insertion. `/SD:` and `/DDR:` are
- * read-write unless the USB host configuration is selected, in which case
- * they stay read-only; `/USB:` is always read-only. When USB device MSC is
+ * mounted across media removal and insertion. A fixed-supply host starts
+ * automatically. A shared OTG port waits for the usb on command.
+ * Local SD and DDR volumes are writable except in USB host builds.
+ * The USB disk is always read-only. When USB device MSC is
  * configured, the device stack is started and `/SD:` and `/DDR:` are
  * exported to a PC while the USB host is attached.
  *
@@ -54,10 +55,25 @@ int media_volume_init(void);
  */
 int media_volume_acquire(const char *path, enum media_volume_id *id);
 
+#if defined(CONFIG_USBH_MSC_DISK) && defined(CONFIG_FILE_SYSTEM) && \
+	defined(CONFIG_FAT_FILESYSTEM_ELM)
 /**
- * @brief Release a volume pinned by media_volume_acquire().
+ * @brief Pin the USB disk for raw reads without requiring a FAT mount.
  *
- * @param id Volume identifier returned by media_volume_acquire().
+ * Call media_volume_release(MEDIA_VOLUME_USB) after the last read.
+ * Physical removal is still possible. Check the media ID on every read.
+ *
+ * @retval 0 Disk pinned.
+ * @retval -ENODEV Host stopped or no disk ready.
+ * @return Other negative volume initialization error.
+ */
+int media_volume_acquire_usb_disk(void);
+#endif
+
+/**
+ * @brief Release a file volume or raw USB disk reference.
+ *
+ * @param id Acquired volume ID or MEDIA_VOLUME_USB for a raw disk reference.
  */
 void media_volume_release(enum media_volume_id id);
 

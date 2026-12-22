@@ -109,13 +109,19 @@ MSC 磁盘驱动（`USBH_MSC_DISK`，磁盘名 `USB`）、SDHC/SDMMC 磁盘驱�
 `/SD:` 与 `/USB:` 都以只读标志常驻挂载，`fs` 写操作返回 `-EROFS`。
 Reel 通过 BQ24259 OTG 升压提供 VBUS，必须电池供电且 Type-C 口不能有外部
 VBUS（不要同时用该口接电脑），U 盘走 OTG 转接头、串口走独立的 CH343。
-R3 的 J2 VBUS 直连 VCCIN、没有 ID 检测和升压，U 盘接 J2 时需由 J3 console
+Reel 启动后拔掉电脑数据线，执行 `usb on`，再接入 U 盘。用 `usb`
+查看升压、Host、MSC 和挂载状态，等到 `/USB: mounted` 后再访问文件。
+R3 自动启动 Host。J2 VBUS 直连 VCCIN、没有 ID 检测和升压，U 盘接 J2 时需由 J3 console
 USB 或独立 5 V 供电（见 `drivers/usb_host_msc/README.md`）。支持 512 字节
 逻辑扇区的 FAT16/FAT32/exFAT；播放结束或打开失败不会卸载 `/USB:`，播放中
 拔盘会终止读取，后台线程检测到介质移除或更换后自动卸载旧挂载，新盘就绪后
 重新挂载；`fs ls /USB:` 可浏览卷内文件。MSC 使用
 READ CAPACITY(10) 和 READ(10)，不支持需要 64 位块地址的磁盘。Nano 使用
 内置流或 SD 卡文件构建。
+
+执行 `usb off` 可卸载 U 盘并停用 Host。播放、文件操作或裸盘测速占用 U 盘时
+返回 `-EBUSY`，请等操作结束后再试。Reel 关闭升压后，确认 `otg=off` 再接回
+电脑。R3 的直供 VBUS 保持通电。重新启动 Host 用 `usb on`。
 
 USB OTG 设备 MSC（`usb_msc.conf` + 板级 overlay，与 USB Host 二选一）：
 
@@ -270,7 +276,7 @@ ffmpeg -i input.mp4 -an \
 ```text
 ve info                              # 驱动状态：版本/PLL_VE/SRAM C1/中断计数
 ve reset                             # 复位 VE 并重读版本，播放期间返回忙
-ve usb                               # USB host 与 MSC 状态（usb_host.conf 构建）
+usb on | off | status                # 开启、关闭或查询 USB Host（usb_host.conf 构建）
 ve_jpeg list                         # 列出内置单帧测试图
 ve_jpeg decode <index> [layer N]     # 解码并显示单帧（默认 LAYER0）
 ve_jpeg wb <index> [dst_w dst_h]     # 解码后经 DEFE 写回 ARGB8888 并自检
@@ -389,8 +395,8 @@ ve_mjpeg stop
   和 `fps_x10`。`avg_read_us`/`avg_scan_us` 按调用统计，`avg_decode_call_us`
   按全部解码调用（含失败帧）统计，`avg_decode_us`/`avg_present_us` 按成功帧
   统计；累计字节和微秒使用 64 位计数，各项不可直接相加估算帧率。
-  `ve usb` 分别报告控制器就绪状态（`host=`）与 host 协议栈启动结果
-  （`usb-stack=` 及错误码）。`ve_mjpeg bench` 在 U 盘中部顺序读取指定块数
+  `usb` 或 `usb status` 报告控制器、Host、MSC 和挂载状态。
+  `ve_mjpeg bench` 在 U 盘中部顺序读取指定块数
   （1–64）和次数（1–1000），绕过 FAT，仅空闲时可用，介质被移除或更换时终止。
 - **存储**：文件播放需要 `fat_sd.conf`（`/SD:`）、`usb_msc.conf`（`/SD:`）
   或 `usb_host.conf`（`/SD:`、`/USB:`）构建；`/SD:` 默认读写，`usb_host.conf`

@@ -20,8 +20,8 @@ inside this repository.
 ```text
 zephyr-suniv-examples/
 ├── common/                     # shared display write-back guard and video helpers
-│   ├── media/                  # persistent FAT mounts, hot-plug remount and USB MSC sharing
-│   └── video/                  # MP4 reader and time mapping, AVC sample normalization, file source and USB helpers
+│   ├── media/                  # FAT mounts, USB Host storage and USB MSC device sharing
+│   └── video/                  # MP4 reader and time mapping, AVC sample normalization and file source
 ├── patches/                    # Zephyr patch series used by the examples
 ├── drivers/
 │   ├── spi_nor/                # SPI NOR + flash/spi_id
