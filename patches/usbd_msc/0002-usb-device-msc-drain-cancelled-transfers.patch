@@ -1,0 +1,91 @@
+diff --git a/subsys/usb/device_next/class/usbd_msc.c b/subsys/usb/device_next/class/usbd_msc.c
+--- a/subsys/usb/device_next/class/usbd_msc.c
++++ b/subsys/usb/device_next/class/usbd_msc.c
+@@ -76,6 +76,7 @@
+ 	 */
+ 	struct net_buf *buf;
+ 	int err;
++	bool new_config;
+ };
+ 
+ /* Each instance has 2 endpoints and can receive bulk only reset command */
+@@ -122,6 +123,7 @@
+ 	uint8_t num_in_queued;
+ 	uint8_t num_out_queued;
+ 	uint8_t registered_luns;
++	bool draining;
+ 	struct scsi_ctx luns[CONFIG_USBD_MSC_LUNS_PER_INSTANCE];
+ 	struct CBW cbw;
+ 	struct CSW csw;
+@@ -689,7 +691,7 @@
+ 	bi = udc_get_buf_info(buf);
+ 	if (err) {
+ 		if (err == -ECONNABORTED) {
+-			LOG_WRN("request ep 0x%02x, len %u cancelled",
++			LOG_DBG("request ep 0x%02x, len %u cancelled",
+ 				bi->ep, buf->len);
+ 		} else {
+ 			LOG_ERR("request ep 0x%02x, len %u failed",
+@@ -728,9 +730,29 @@
+ 
+ 		ctx = usbd_class_get_private(evt.c_data);
+ 		if (evt.buf == NULL) {
++			/* A new configuration may precede the last completion from the
++			 * previous one. Drain those buffers before priming the new CBW.
++			 * A host BOT reset keeps the current endpoints active.
++			 */
++			if (evt.new_config) {
++				ctx->draining = ctx->num_in_queued || ctx->num_out_queued;
++			}
++
+ 			msc_reset_handler(evt.c_data);
+ 		} else {
+-			usbd_msc_handle_request(evt.c_data, evt.buf, evt.err);
++			usbd_msc_handle_request(evt.c_data, evt.buf,
++						ctx->draining ? -ECONNABORTED : evt.err);
++		}
++
++		if (ctx->draining) {
++			if (ctx->num_in_queued || ctx->num_out_queued) {
++				continue;
++			}
++
++			ctx->draining = false;
++		} else if (evt.err == -ECONNABORTED) {
++			/* Endpoint shutdown can precede the class disable callback. */
++			continue;
+ 		}
+ 
+ 		if (!atomic_test_bit(&ctx->bits, MSC_CLASS_ENABLED)) {
+@@ -773,11 +795,12 @@
+ 	}
+ }
+ 
+-static void msc_bot_schedule_reset(struct usbd_class_data *c_data)
++static void msc_bot_schedule_reset(struct usbd_class_data *c_data, bool new_config)
+ {
+ 	struct msc_event request = {
+ 		.c_data = c_data,
+ 		.buf = NULL, /* Bulk-Only Mass Storage Reset */
++		.new_config = new_config,
+ 	};
+ 
+ 	k_msgq_put(&msc_msgq, &request, K_FOREVER);
+@@ -807,7 +830,7 @@
+ {
+ 	if (setup->bRequest == BULK_ONLY_MASS_STORAGE_RESET &&
+ 	    setup->wValue == 0 && setup->wLength == 0) {
+-		msc_bot_schedule_reset(c_data);
++		msc_bot_schedule_reset(c_data, false);
+ 	} else {
+ 		return -ENOTSUP;
+ 	}
+@@ -865,7 +888,7 @@
+ 
+ 	LOG_INF("Enable");
+ 	atomic_set_bit(&ctx->bits, MSC_CLASS_ENABLED);
+-	msc_bot_schedule_reset(c_data);
++	msc_bot_schedule_reset(c_data, true);
+ }
+ 
+ /* Class associated configuration is disabled */
