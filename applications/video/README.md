@@ -20,7 +20,8 @@ applications/video/
 ├── decoder.dtsi              # ve_video 设备 overlay
 ├── boards/                   # 板级 overlay/conf
 └── src/
-    ├── main.c                # `video` 命令与启动
+    ├── main.c                # 启动初始化与提示
+    ├── shell.c               # `video` 命令解析与状态输出
     ├── player.c/.h           # 播放任务、定位、暂停、音画同步与状态
     ├── audio/                # 音频模块
     │   ├── audio.c/.h        # 对外门面、生命周期、共享错误与统计汇总

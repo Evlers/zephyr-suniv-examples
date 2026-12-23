@@ -13,6 +13,7 @@ target_include_directories(app PRIVATE
 
 target_sources(app PRIVATE
 	src/main.c
+	src/shell.c
 	src/player.c
 	src/audio/audio.c
 	src/audio/audio_stream.c
