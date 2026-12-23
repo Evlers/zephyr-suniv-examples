@@ -1,0 +1,46 @@
+/*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Lichee Nano LVGL: 480x272 RGB666 panel on the 18-bit LCD connector,
+ * driven from an RGB888 framebuffer; TCON dithers 8 -> 6 bit per channel.
+ *
+ * Timing: 9 MHz pixel clock, H = 480 + 2 + 41 + 2 = 525 clocks,
+ * V = 272 + 2 + 10 + 2 = 286 lines, ~59.94 Hz.
+ *
+ * The backlight is not driven by a PWM or GPIO on this board.
+ */
+
+/ {
+	chosen {
+		zephyr,display = &display;
+	};
+};
+
+&display {
+	status = "okay";
+	pinctrl-0 = <&lcd_rgb666_pins>;
+	pinctrl-names = "default";
+	width = <480>;
+	height = <272>;
+	pixel-clock = <9000000>;
+	hsync-pulse-width = <41>;
+	hsync-back-porch = <2>;
+	hsync-front-porch = <2>;
+	vsync-pulse-width = <10>;
+	vsync-back-porch = <2>;
+	vsync-front-porch = <2>;
+	hsync-active-low;
+	vsync-active-low;
+	de-active-high;
+	pixelclk-active-falling;
+	panel-format = "rgb666";
+	framebuffer-format = "rgb888";
+	/*
+	 * Dedicated DDMA channel 4 for full-frame display copies.  The LVGL
+	 * demo has no other DMA consumer on this board.
+	 */
+	dmas = <&dma 4>;
+	dma-names = "copy";
+};

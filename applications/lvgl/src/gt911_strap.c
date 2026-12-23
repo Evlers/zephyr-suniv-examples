@@ -12,7 +12,8 @@
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/kernel.h>
 
-#define GT911_NODE DT_NODELABEL(gt911)
+#if DT_HAS_COMPAT_STATUS_OKAY(goodix_gt911)
+#define GT911_NODE DT_COMPAT_GET_ANY_STATUS_OKAY(goodix_gt911)
 
 /*
  * The panel and the GT911 touch controller share the active-low reset on
@@ -55,3 +56,4 @@ static int gt911_addr_strap_init(void)
 
 SYS_INIT(gt911_addr_strap_init, POST_KERNEL, 89);
 #endif
+#endif /* DT_HAS_COMPAT_STATUS_OKAY(goodix_gt911) */

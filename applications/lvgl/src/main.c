@@ -3,10 +3,11 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * LVGL official demo on the Evlers Reel RGB panel and GT911 touch.  The demo
- * is selected at build time with the LV_Z_DEMO Kconfig choice.  CPU/FPS
- * monitoring and the LVGL shell are enabled by the application config.
- * Display attachment lives in lv_port_disp.c.
+ * LVGL official demo on the suniv RGB panels (Evlers Reel, MangoPi R3,
+ * Lichee Nano).  The demo is selected at build time with the LV_Z_DEMO
+ * Kconfig choice.  CPU/FPS monitoring and the LVGL shell are enabled by the
+ * application config.  Display attachment lives in lv_port_disp.c; the board
+ * configuration and overlay select the panel and touch hardware.
  */
 
 #include <zephyr/device.h>

@@ -1,0 +1,69 @@
+/*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * MangoPi R3 LVGL: 480x272 RGB565 panel on the 16-bit LCD connector.
+ *
+ * Timing: 9 MHz pixel clock, H = 480 + 2 + 41 + 2 = 525 clocks,
+ * V = 272 + 2 + 10 + 2 = 286 lines, ~59.94 Hz.  Polarity follows the
+ * Newhaven 480x272 profile (HSYNC/VSYNC active low, DE active high,
+ * PIXDATA_DRIVE_POSEDGE mapped to pixelclk-active-falling).
+ *
+ * The backlight is hardwired on; no PWM or panel control device is used.
+ *
+ * Touch: GT911 on the shared TWI0 bus (PD0/PD12) at 0x5D, with the panel
+ * connector routing INT to PE12 and reset to PA0 (per the MangoPi R3 BSP
+ * devicetree).  The reset line is active low, matching the Zephyr GT911
+ * driver sequence (assert low, then release high).
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	chosen {
+		zephyr,display = &display;
+		zephyr,touch = &gt911;
+	};
+};
+
+&i2c0 {
+	gt911: touchscreen@5d {
+		compatible = "goodix,gt911";
+		reg = <0x5d>;
+		irq-gpios = <&gpioe 12 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpioa 0 GPIO_ACTIVE_LOW>;
+		screen-width = <480>;
+		screen-height = <272>;
+		display = <&display>;
+		status = "okay";
+	};
+};
+
+&display {
+	status = "okay";
+	pinctrl-0 = <&lcd_rgb565_pins>;
+	pinctrl-names = "default";
+	width = <480>;
+	height = <272>;
+	pixel-clock = <9000000>;
+	hsync-pulse-width = <41>;
+	hsync-back-porch = <2>;
+	hsync-front-porch = <2>;
+	vsync-pulse-width = <10>;
+	vsync-back-porch = <2>;
+	vsync-front-porch = <2>;
+	hsync-active-low;
+	vsync-active-low;
+	de-active-high;
+	pixelclk-active-falling;
+	panel-format = "rgb565";
+	framebuffer-format = "rgb565";
+	/*
+	 * Dedicated DDMA channel 4 for full-frame display copies.  NDMA 0/1
+	 * are SPI0 RX/TX and NDMA 2/3 are codec TX/RX; the LVGL demo has no
+	 * other DMA consumer on this board.
+	 */
+	dmas = <&dma 4>;
+	dma-names = "copy";
+};

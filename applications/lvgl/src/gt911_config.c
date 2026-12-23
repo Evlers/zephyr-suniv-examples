@@ -15,7 +15,8 @@
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/printk.h>
 
-#define GT911_NODE DT_NODELABEL(gt911)
+#if DT_HAS_COMPAT_STATUS_OKAY(goodix_gt911)
+#define GT911_NODE DT_COMPAT_GET_ANY_STATUS_OKAY(goodix_gt911)
 
 /*
  * The GT911 exposes its configuration block at 0x8047: 184 data bytes, the
@@ -36,6 +37,7 @@
 #define GT911_REFRESH_RATE_OFFSET (0x8056U - GT911_REG_CONFIG)
 
 #if DT_NODE_HAS_STATUS(GT911_NODE, okay) && \
+	defined(CONFIG_LV_Z_SUNIV_GT911_REFRESH_RATE) && \
 	(CONFIG_LV_Z_SUNIV_GT911_REFRESH_RATE > 0)
 static const struct i2c_dt_spec gt911_bus = I2C_DT_SPEC_GET(GT911_NODE);
 
@@ -120,3 +122,4 @@ static int gt911_config_override_init(void)
  */
 SYS_INIT(gt911_config_override_init, POST_KERNEL, 97);
 #endif
+#endif /* DT_HAS_COMPAT_STATUS_OKAY(goodix_gt911) */

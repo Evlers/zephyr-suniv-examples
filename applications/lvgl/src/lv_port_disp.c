@@ -3,7 +3,8 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * LVGL display port for the Evlers Reel suniv panel.  The application owns
+ * LVGL display port for the suniv RGB panels.  The framebuffer geometry and
+ * pixel format follow the chosen zephyr,display node.  The application owns
  * the framebuffers; this file only attaches them to the default LVGL display
  * and forwards flush/wait/sync to the suniv display driver.
  */
@@ -12,6 +13,7 @@
 #include <string.h>
 
 #include <zephyr/device.h>
+#include <zephyr/devicetree.h>
 #include <zephyr/drivers/display.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/printk.h>
@@ -46,9 +48,15 @@ static const struct device *const direct_display =
 #else
 #define EXT_FB_COUNT 2U
 #endif
-#define EXT_FB_WIDTH 480U
-#define EXT_FB_HEIGHT 800U
-#define EXT_FB_STRIDE (EXT_FB_WIDTH * 2U)
+#define EXT_DISPLAY_NODE DT_CHOSEN(zephyr_display)
+#define EXT_FB_WIDTH DT_PROP(EXT_DISPLAY_NODE, width)
+#define EXT_FB_HEIGHT DT_PROP(EXT_DISPLAY_NODE, height)
+/* The display binding orders framebuffer-format as rgb565, rgb888,
+ * argb8888, i.e. 2, 3 and 4 bytes per pixel.
+ */
+#define EXT_FB_BPP \
+	(2U + (uint32_t)DT_ENUM_IDX_OR(EXT_DISPLAY_NODE, framebuffer_format, 0))
+#define EXT_FB_STRIDE (EXT_FB_WIDTH * EXT_FB_BPP)
 #define EXT_FB_SIZE (EXT_FB_STRIDE * EXT_FB_HEIGHT)
 
 static uint8_t ext_fb_pool[EXT_FB_COUNT][EXT_FB_SIZE] __aligned(32);
@@ -231,8 +239,8 @@ static void ext_flush_cb(lv_display_t *display, const lv_area_t *area,
 static void ext_sync_cb(lv_display_t *display, const lv_area_t *area)
 {
 	uint32_t width = lv_display_get_horizontal_resolution(display);
-	size_t row_bytes = (size_t)lv_area_get_width(area) * 2U;
-	size_t offset = ((size_t)area->y1 * width + area->x1) * 2U;
+	size_t row_bytes = (size_t)lv_area_get_width(area) * EXT_FB_BPP;
+	size_t offset = ((size_t)area->y1 * width + area->x1) * EXT_FB_BPP;
 	const uint8_t *src = ext_rendered;
 	void *dest[2];
 	uint32_t dest_count = 1U;
@@ -275,12 +283,12 @@ static void ext_sync_cb(lv_display_t *display, const lv_area_t *area)
 	uint32_t sync_t0 = k_cycle_get_32();
 #endif
 	for (int32_t row = 0; row < lv_area_get_height(area); row++) {
-		const uint8_t *src_row =
-			(const uint8_t *)src + offset + (size_t)row * width * 2U;
+		const uint8_t *src_row = (const uint8_t *)src + offset +
+					 (size_t)row * width * EXT_FB_BPP;
 
 		for (uint32_t d = 0U; d < dest_count; d++) {
 			uint8_t *dst_row = (uint8_t *)dest[d] + offset +
-					   (size_t)row * width * 2U;
+					   (size_t)row * width * EXT_FB_BPP;
 
 			memcpy(dst_row, src_row, row_bytes);
 			if (IS_ENABLED(CONFIG_DCACHE) &&
@@ -325,10 +333,11 @@ int lv_port_disp_attach(void)
 	display_get_capabilities(direct_display, &caps);
 	if (caps.x_resolution != EXT_FB_WIDTH ||
 	    caps.y_resolution != EXT_FB_HEIGHT ||
-	    lv_color_format_get_size(cf) != 2U) {
-		printk("lvgl: extfb pool mismatch %ux%u cf_size=%u\n",
+	    lv_color_format_get_size(cf) != EXT_FB_BPP) {
+		printk("lvgl: extfb pool mismatch %ux%u cf_size=%u (expected %ux%u x %u B)\n",
 		       caps.x_resolution, caps.y_resolution,
-		       lv_color_format_get_size(cf));
+		       lv_color_format_get_size(cf), EXT_FB_WIDTH, EXT_FB_HEIGHT,
+		       EXT_FB_BPP);
 		return -EINVAL;
 	}
 
@@ -562,7 +571,7 @@ struct lv_port_disp_test_result {
 static int lv_port_disp_blank_test(bool on,
 				   struct lv_port_disp_test_result *result)
 {
-	const uint16_t *px;
+	const uint8_t *px;
 	int ret;
 
 	if (result == NULL) {
@@ -576,8 +585,14 @@ static int lv_port_disp_blank_test(bool on,
 	result->after = suniv_display_last_presented(direct_display);
 	result->scan = suniv_display_get_scan_buffer(direct_display);
 	px = result->after;
-	result->px0 = px != NULL ? px[0] : 0U;
-	result->pxmid = px != NULL ? px[480 * 400 + 240] : 0U;
+	if (px != NULL) {
+		size_t mid = ((size_t)(EXT_FB_HEIGHT / 2U) * EXT_FB_WIDTH +
+			      EXT_FB_WIDTH / 2U) * EXT_FB_BPP;
+
+		/* Report the first two bytes of each pixel. */
+		result->px0 = (uint16_t)(px[0] | (px[1] << 8));
+		result->pxmid = (uint16_t)(px[mid] | (px[mid + 1U] << 8));
+	}
 	return ret;
 }
 
