@@ -19,6 +19,7 @@ struct audio_status {
 	uint32_t sample_rate;
 	uint32_t channels;
 	uint32_t duration_ms;
+	bool compressed;
 	uint64_t bytes;
 	uint32_t loops;
 	uint32_t read_errors;
@@ -28,7 +29,7 @@ struct audio_status {
 };
 
 /**
- * @brief Queue one asynchronous WAV playback request.
+ * @brief Queue one asynchronous audio playback request.
  *
  * @param path Absolute path on SD or USB storage. Copied before return.
  * @param loop True to restart at the beginning of the PCM payload.

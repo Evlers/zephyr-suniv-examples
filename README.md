@@ -43,7 +43,7 @@ zephyr-suniv-examples/
 └── applications/
     ├── minimal/                # minimal console, shell, reboot
     ├── littlefs/               # LittleFS on SPI NOR
-    ├── audio/                  # WAV playback over /SD: or /USB:
+    ├── audio/                  # WAV and MP3 playback over /SD: or /USB:
     ├── video/                  # MP4 AVC/AAC playback from the shell
     └── esp-hosted/             # ESP-Hosted-MCU Wi-Fi over SPI1
 ```
@@ -86,6 +86,6 @@ status.
 | `drivers/usb_host_msc` | USB host mode, read-only MSC (BOT/SCSI), FAT16/FAT32 list and file CRC |
 | `applications/minimal` | UART console, tick, INTC, MMU/cache, shell, reboot |
 | `applications/littlefs` | LittleFS mount, read/write, persistence |
-| `applications/audio` | WAV PCM16 playback over `/SD:` or `/USB:`, `fs` shell, USB MSC transfer to TF |
+| `applications/audio` | WAV PCM16 and MP3 playback over `/SD:` or `/USB:`, `fs` shell, USB MSC transfer to TF |
 | [`applications/video`](applications/video/README.md) | `video play` for MP4 AVC/AAC playback with Zephyr Video M2M and audio-master sync, pause, resume, seek, USB MSC transfer |
 | `applications/esp-hosted` | ESP-Hosted-MCU Wi-Fi over SPI1 on Evlers Reel / MangoPi R3 / Lichee Nano (ESP32-C3/C6/C5), board wiring, band/5 GHz (C5) |

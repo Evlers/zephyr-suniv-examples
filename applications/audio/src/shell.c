@@ -67,7 +67,10 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 	audio_player_status(&status);
 	shell_print(sh, "state=%s last_result=%d", status.busy ? "busy" : "idle",
 		    status.last_result);
-	if (status.sample_rate != 0U) {
+	if (status.compressed) {
+		shell_print(sh, "file: %s (%u Hz %s 16-bit, MP3)", status.path,
+			    status.sample_rate, status.channels == 1U ? "mono" : "stereo");
+	} else if (status.sample_rate != 0U) {
 		shell_print(sh, "file: %s (%u Hz %s 16-bit, %u ms)", status.path,
 			    status.sample_rate, status.channels == 1U ? "mono" : "stereo",
 			    status.duration_ms);
@@ -89,10 +92,10 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 
 SHELL_STATIC_SUBCMD_SET_CREATE(
 	audio_cmds,
-	SHELL_CMD_ARG(play, NULL, "Play WAV: play <path> [loop]", cmd_play, 2, 1),
+	SHELL_CMD_ARG(play, NULL, "Play WAV or MP3: play <path> [loop]", cmd_play, 2, 1),
 	SHELL_CMD_ARG(stop, NULL, "Stop current playback", cmd_stop, 1, 0),
 	SHELL_CMD_ARG(status, NULL, "Show playback and codec DMA counters", cmd_status, 1, 0),
 	SHELL_SUBCMD_SET_END);
 
 SHELL_CMD_REGISTER(audio, &audio_cmds,
-		   "WAV (PCM16) audio player over /SD: or /USB:", NULL);
+		   "WAV (PCM16) and MP3 audio player over /SD: or /USB:", NULL);

@@ -1,8 +1,7 @@
 # audio
 
-Evlers Reel / MangoPi R3 的独立 WAV 音乐播放示例，不依赖 LVGL 或显示栈。
-支持 16-bit PCM 单声道和双声道 WAV。播放线程从 FAT 卷读取 PCM，交给内部
-codec 通过 DMA 输出。其他音频格式请先转换为 PCM16 WAV。
+Evlers Reel / MangoPi R3 的独立 WAV 和 MP3 播放示例，不依赖 LVGL 或显示栈。
+播放线程从 FAT 卷读取文件，将 PCM16 WAV 或 MP3 解码后的 PCM 交给内部 codec 通过 DMA 输出。
 
 | 存储方式 | 路径 | 用法 |
 |---|---|---|
@@ -18,9 +17,10 @@ USB Host 和 USB MSC 设备模式使用同一个控制器，构建时选择其�
 | `src/main.c` | 初始化存储，确认 codec 就绪，打印启动提示 |
 | `src/shell.c` | 解析 `audio play`、`stop` 和 `status`，输出状态 |
 | `src/player.c` | 串行处理播放请求，管理停止、资源释放和结果统计 |
-| `src/source.c` | 持有卷和文件，按块读取、循环及补零 |
-| `src/wav.c` | 解析 RIFF/WAVE 头，校验 PCM 格式和数据范围 |
+| `src/source.c` | 持有卷和文件，选择格式，按块读取、循环及补零 |
 | `src/pcm_output.c` | 管理 PCM 环形缓冲、codec、DMA 回调和末尾排空 |
+| `src/formats/wav.c` | 解析 RIFF/WAVE 头，校验 PCM 格式和数据范围 |
+| `src/formats/mp3.c` | 分块读取 MP3，调用组件解码器并保留跨 PCM 块的余量 |
 
 USB Host、设备端 MSC 和卷挂载由 [common/media](../../common/media) 统一管理。
 播放器只在文件打开期间持有卷引用。PCM 输出通过读取回调获取数据，不依赖文件系统。
@@ -53,6 +53,7 @@ usb on
 usb
 fs ls /USB:/
 audio play /USB:/TEST.WAV
+audio play /USB:/MUSIC.MP3
 ```
 
 检测到外部输入时会拒绝启动。拔线后可以再次执行 `usb on`。重复执行
@@ -97,7 +98,7 @@ west build -p always -b mangopi_r3/f1c200s \
 # boards/evlers_reel_usb_device.overlay。
 ```
 
-在串口执行 `usb_msc on`，电脑会看到 TF 卡对应的可移动磁盘。将 WAV 文件复制到
+在串口执行 `usb_msc on`，电脑会看到 TF 卡对应的可移动磁盘。将 WAV 或 MP3 文件复制到
 卡中，在电脑上安全弹出后执行 `usb_msc off`。等待 `usb_msc status` 显示
 `/SD: mounted, rw`，再用 `fs ls /SD:/` 和 `audio play /SD:/TEST.WAV` 播放。
 
@@ -108,6 +109,7 @@ west build -p always -b mangopi_r3/f1c200s \
 
 ```text
 audio play <path> [loop]               # 异步开始播放，如 audio play /SD:/TEST.WAV
+audio play /SD:/MUSIC.MP3 loop         # 循环播放 MP3
 audio status                           # 当前文件、last_result 与 app/driver 计数器
 audio stop                             # 停止并等待 worker 收尾（最长 3 s）
 usb on | off | status                  # 开启、关闭或查询 USB Host
@@ -157,7 +159,8 @@ codec set_prop codec@1c23c00 mute all 0       # 取消静音
   共享给电脑期间本地卷卸载，停止共享或拔出 USB 后同步并重新挂载。后台线程
   定期校验介质并处理拔卡、U 盘移除/更换后的卸载与重新挂载。
   预读/播放中遇到文件提前 EOF 或声明数据长度超过文件大小按截断
-  错误处理，不会补零当作正常结束；只有合法末块不足 4 KiB 时补零。
+  错误处理。只有非循环播放的合法末块不足 4 KiB 时补零。循环播放 WAV
+  或 MP3 时，当前块剩余的空间由下一轮的 PCM 填满。
 - 自然结束会等待所有已成功提交的 DMA 块（含预填和静音块）完成；ring 已满或
   自然结束等待 DMA 回调期间若超过 `4 × 块时长 + 1 s` 无进展，按超时失败处理
   并终止输出。`audio status` 的 `app: blocks` 统计成功提交的块数
@@ -167,6 +170,19 @@ codec set_prop codec@1c23c00 mute all 0       # 取消静音
 - 播放结束打印 `done`、`stopped` 或 `failed` 及毫秒数、块数和错误计数；
   读取、TX 提交、DMA 回调或停止的首个错误保留到 `last_result`（`done`/`stopped` 为 0，
   失败为负错误码）。失败后可重新执行 `audio play`。
+
+## MP3 播放
+
+- 文件名使用 `.mp3` 后缀，大小写均可。其它文件沿用 RIFF/WAVE 解析路径。
+  支持 MPEG-1/2/2.5 Layer III、单声道或双声道、CBR 和 VBR。MP4 容器请用 video 示例。
+- Xing/Info 声明了非零音频帧数时，完整帧数不足也会报截断错误。
+  没有帧数声明时，只能检测帧或标签本身不完整的情况。
+- `prj.conf` 开启 `CONFIG_CPP`、`CONFIG_STD_CPP17` 和 `CONFIG_MP3_DECODER`。
+  固定点解码库通过 C 接口使用，播放线程独占 24 KiB 解码状态、4 KiB 输入和
+  4608 字节 PCM 暂存，复用 WAV 的输出环形缓冲。读取、解码和输出不分配解码堆内存。
+- 按实际采样率和声道启动输出。流中途切换格式会停止播放。循环时从文件头
+  重新解析并重置解码历史。`audio status` 的 `bytes` 统计已填入缓冲的有效 PCM
+  字节，不含末块补零。MP3 状态显示格式，不按首帧码率估计 VBR 总时长。
 
 ## 支持的 WAV 格式
 

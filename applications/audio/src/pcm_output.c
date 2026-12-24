@@ -83,6 +83,16 @@ void pcm_output_reset(void)
 	k_mutex_unlock(&tx_lock);
 }
 
+bool pcm_output_cancelled(void)
+{
+	bool cancelled;
+
+	k_mutex_lock(&tx_lock, K_FOREVER);
+	cancelled = tx.cancelled;
+	k_mutex_unlock(&tx_lock);
+	return cancelled;
+}
+
 void pcm_output_cancel(void)
 {
 	k_mutex_lock(&tx_lock, K_FOREVER);
@@ -262,6 +272,9 @@ static void produce_block(pcm_fill_fn fill, void *context)
 	k_mutex_unlock(&tx_lock);
 	ret = fill(context, block, BLOCK_BYTES, &last);
 	k_mutex_lock(&tx_lock, K_FOREVER);
+	if (tx.cancelled && ret == -ECANCELED) {
+		return;
+	}
 	if (ret != 0) {
 		record_error(ret);
 		return;

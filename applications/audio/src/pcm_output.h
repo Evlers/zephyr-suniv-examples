@@ -65,6 +65,14 @@ void pcm_output_reset(void);
 int pcm_output_play(uint32_t rate, uint8_t channels, pcm_fill_fn fill, void *context);
 
 /**
+ * @brief Check whether the playback worker should abandon input.
+ *
+ * @retval true A stop request is pending.
+ * @retval false Input processing may continue.
+ */
+bool pcm_output_cancelled(void);
+
+/**
  * @brief Wake the worker and request cancellation of the current stream.
  */
 void pcm_output_cancel(void);

@@ -82,7 +82,7 @@ static int fill_block(void *context, uint8_t *block, size_t size, bool *last)
 	k_mutex_lock(&player_lock, K_FOREVER);
 	current.bytes = source->bytes;
 	current.loops = source->loops;
-	if (ret != 0) {
+	if (ret != 0 && ret != -ECANCELED) {
 		current.read_errors++;
 	}
 	k_mutex_unlock(&player_lock);
@@ -91,27 +91,31 @@ static int fill_block(void *context, uint8_t *block, size_t size, bool *last)
 
 static int play_file(const char *path, bool loop)
 {
-	struct audio_source source;
-	const struct wav_info *fmt = &source.format;
-	uint32_t duration_ms;
+	/* A single worker owns this state. Keep decoder storage off its stack. */
+	static struct audio_source source;
 	int close_ret;
 	int ret = audio_source_open(&source, path, loop);
 
 	if (ret != 0) {
-		return ret;
+		return ret == -ECANCELED ? 0 : ret;
 	}
 
-	duration_ms = (uint64_t)fmt->data_size * 1000U /
-		      ((uint64_t)fmt->sample_rate * fmt->block_align);
 	k_mutex_lock(&player_lock, K_FOREVER);
-	current.sample_rate = fmt->sample_rate;
-	current.channels = fmt->channels;
-	current.duration_ms = duration_ms;
+	current.sample_rate = source.sample_rate;
+	current.channels = source.channels;
+	current.duration_ms = source.duration_ms;
+	current.compressed = source.compressed;
 	k_mutex_unlock(&player_lock);
-	printk("audio: %s: %u Hz %s 16-bit, %u ms%s\n", path, fmt->sample_rate,
-	       fmt->channels == 1U ? "mono" : "stereo", duration_ms, loop ? " (loop)" : "");
+	if (source.compressed) {
+		printk("audio: %s: %u Hz %s 16-bit, MP3%s\n", path, source.sample_rate,
+		       source.channels == 1U ? "mono" : "stereo", loop ? " (loop)" : "");
+	} else {
+		printk("audio: %s: %u Hz %s 16-bit, %u ms%s\n", path, source.sample_rate,
+		       source.channels == 1U ? "mono" : "stereo", source.duration_ms,
+		       loop ? " (loop)" : "");
+	}
 
-	ret = pcm_output_play(fmt->sample_rate, fmt->channels, fill_block, &source);
+	ret = pcm_output_play(source.sample_rate, source.channels, fill_block, &source);
 	close_ret = audio_source_close(&source);
 	return ret != 0 ? ret : close_ret;
 }

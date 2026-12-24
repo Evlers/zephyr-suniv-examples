@@ -10,14 +10,20 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "formats/mp3.h"
+#include "formats/wav.h"
 #include "media_volume.h"
-#include "wav.h"
 
 /* Owned by the playback worker from open through close. */
 struct audio_source {
 	struct fs_file_t file;
 	enum media_volume_id volume;
-	struct wav_info format;
+	struct wav_info wav;
+	struct mp3_file mp3;
+	uint32_t sample_rate;
+	uint32_t duration_ms;
+	uint8_t channels;
+	bool compressed;
 	uint32_t remaining;
 	uint32_t loops;
 	uint64_t bytes;
@@ -25,14 +31,14 @@ struct audio_source {
 };
 
 /**
- * @brief Pin a volume, open a WAV file and position it at the PCM data.
+ * @brief Pin a volume, prepare a WAV or MP3 stream.
  *
  * @param[out] source Reader to initialize. Close it once on success.
  * @param path Absolute path on a managed volume.
  * @param loop True to rewind at the end of the data chunk.
  *
  * @retval 0 Reader ready.
- * @return Negative volume, filesystem or WAV format error.
+ * @return Negative volume, filesystem or format or decoder error.
  */
 int audio_source_open(struct audio_source *source, const char *path, bool loop);
 
@@ -47,7 +53,7 @@ int audio_source_open(struct audio_source *source, const char *path, bool loop);
  * @retval 0 One block is ready.
  * @retval -ENODATA No more blocks remain in a non-looping stream.
  * @retval -EIO The file ended before its declared payload.
- * @return Other negative filesystem error.
+ * @return Other negative filesystem or decoder error.
  */
 int audio_source_read(struct audio_source *source, uint8_t *block, size_t size, bool *last);
 
