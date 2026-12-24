@@ -15,33 +15,10 @@ Allwinner suniv 系列（F1C100s / F1C200s）的驱动示例和应用示例。
 
 ```text
 zephyr-suniv-examples/
-├── common/                     # 显示写回哨兵和视频公共辅助
-│   ├── media/                  # 常驻 FAT 卷挂载、热插拔重新挂载与 USB MSC 共享
-│   └── video/                  # MP4 读取与呈现时间换算、AVC 样本长度归一化、视频文件源和 USB 辅助
+├── common/                     # 显示写回哨兵、FAT/USB 媒体卷和视频公共辅助
 ├── patches/                    # 示例使用的 Zephyr 补丁系列
-├── drivers/
-│   ├── spi_nor/                # SPI NOR + flash/spi_id
-│   ├── dma/                    # NDMA/DDMA 内存拷贝、block list、SG
-│   ├── gpio/                   # PA-PF GPIO、PE0 中断自测
-│   ├── mmc/                    # SD/MMC 卡读写测试
-│   ├── i2c/                    # TWI0 NS2009 IRQ/异步测试
-│   ├── counter/                # timer1/timer2 counter
-│   ├── lradc/                  # 6-bit LRADC 采样
-│   ├── pwm/                    # Evlers Reel 背光 PWM
-│   ├── watchdog/               # 手动测试 SoC 看门狗
-│   ├── display/                # RGB 显示 / DEBE / TCON
-│   ├── audio/                  # 内部 codec 旋律 + 麦克风回环驱动测试
-│   ├── video/                  # VE 驱动测试，支持 JPEG、MJPEG 和 MP4/AVC
-│   ├── usb_cdc_acm/            # USB OTG device CDC ACM 回环
-│   ├── usb_msc/                # USB OTG device MSC（RAM disk）
-│   ├── usb_hid/                # USB OTG device 自定义 HID 报告
-│   └── usb_host_msc/           # USB Host 只读 MSC（U 盘）+ FAT
-└── applications/
-    ├── minimal/                # 最小系统、console、shell、reboot
-    ├── littlefs/               # SPI NOR 上的 LittleFS
-    ├── audio/                  # /SD: 或 /USB: 上的 WAV 和 MP3 播放
-    ├── video/                  # MP4 AVC/AAC 命令行播放器
-    └── esp-hosted/             # ESP-Hosted-MCU Wi-Fi（SPI1）
+├── drivers/                    # 驱动示例（见下方“示例”）
+└── applications/               # 应用示例（见下方“示例”）
 ```
 
 ## 补丁
@@ -82,4 +59,6 @@ python zephyr-suniv-examples/patches/apply.py zephyr status
 | `applications/littlefs` | LittleFS 挂载、读写、持久化 |
 | `applications/audio` | `/SD:` 或 `/USB:` 上的 WAV PCM16 和 MP3 播放、`fs` shell、USB MSC 写入 TF |
 | [`applications/video`](applications/video/README.md) | `video play` 命令行播放 MP4 AVC/AAC，支持音频主时钟同步、暂停、恢复、定位和 USB MSC 传输 |
+| [`applications/lvgl`](applications/lvgl/README.md) | Evlers Reel / MangoPi R3 / Lichee Nano 上的 LVGL v9 官方 demo，DIRECT 直扫、双/三缓冲、GT911 触摸 |
+| [`applications/reel_diagnostics`](applications/reel_diagnostics/README.md) | Evlers Reel 硬件诊断：480x800 LVGL 触控界面和 `reel` 串口命令（显示/触摸/音频/NOR/TF/PMIC/TWI/DMA/GPIO） |
 | `applications/esp-hosted` | Evlers Reel / MangoPi R3 / Lichee Nano 的 esp-hosted-mcu Wi-Fi（SPI1，ESP32-C3/C6/C5）、板级接线、band/5 GHz（C5） |

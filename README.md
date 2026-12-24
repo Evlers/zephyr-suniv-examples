@@ -19,33 +19,10 @@ inside this repository.
 
 ```text
 zephyr-suniv-examples/
-├── common/                     # shared display write-back guard and video helpers
-│   ├── media/                  # FAT mounts, USB Host storage and USB MSC device sharing
-│   └── video/                  # MP4 reader and time mapping, AVC sample normalization and file source
+├── common/                     # shared display write-back guard, FAT/USB media and video helpers
 ├── patches/                    # Zephyr patch series used by the examples
-├── drivers/
-│   ├── spi_nor/                # SPI NOR + flash/spi_id
-│   ├── dma/                    # NDMA/DDMA copies, block lists, SG
-│   ├── gpio/                   # PA-PF GPIO, PE0 interrupt self-test
-│   ├── mmc/                    # SD/MMC card read/write test
-│   ├── i2c/                    # TWI0 NS2009 IRQ/async test
-│   ├── counter/                # timer1/timer2 counter
-│   ├── lradc/                  # 6-bit LRADC sampling
-│   ├── pwm/                    # Evlers Reel backlight PWM
-│   ├── watchdog/               # manual SoC watchdog test
-│   ├── display/                # RGB display / DEBE / TCON
-│   ├── audio/                  # internal codec melody + MIC loopback test
-│   ├── video/                  # VE driver tests for JPEG, MJPEG and MP4/AVC
-│   ├── usb_cdc_acm/            # USB OTG device CDC ACM loopback
-│   ├── usb_msc/                # USB OTG device MSC over a RAM disk
-│   ├── usb_hid/                # USB OTG device vendor-defined HID
-│   └── usb_host_msc/           # USB host read-only MSC (U disk) + FAT
-└── applications/
-    ├── minimal/                # minimal console, shell, reboot
-    ├── littlefs/               # LittleFS on SPI NOR
-    ├── audio/                  # WAV and MP3 playback over /SD: or /USB:
-    ├── video/                  # MP4 AVC/AAC playback from the shell
-    └── esp-hosted/             # ESP-Hosted-MCU Wi-Fi over SPI1
+├── drivers/                    # driver examples (see Examples below)
+└── applications/               # application examples (see Examples below)
 ```
 
 ## Patches
@@ -88,4 +65,6 @@ status.
 | `applications/littlefs` | LittleFS mount, read/write, persistence |
 | `applications/audio` | WAV PCM16 and MP3 playback over `/SD:` or `/USB:`, `fs` shell, USB MSC transfer to TF |
 | [`applications/video`](applications/video/README.md) | `video play` for MP4 AVC/AAC playback with Zephyr Video M2M and audio-master sync, pause, resume, seek, USB MSC transfer |
+| [`applications/lvgl`](applications/lvgl/README.md) | LVGL v9 official demos on Evlers Reel / MangoPi R3 / Lichee Nano with DIRECT scanout, double/triple buffering and GT911 touch |
+| [`applications/reel_diagnostics`](applications/reel_diagnostics/README.md) | Evlers Reel hardware diagnostics: 480x800 LVGL touch UI and `reel` shell commands (display/touch/audio/NOR/TF/PMIC/TWI/DMA/GPIO) |
 | `applications/esp-hosted` | ESP-Hosted-MCU Wi-Fi over SPI1 on Evlers Reel / MangoPi R3 / Lichee Nano (ESP32-C3/C6/C5), board wiring, band/5 GHz (C5) |
