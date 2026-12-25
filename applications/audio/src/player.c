@@ -12,6 +12,7 @@
 
 #include "player.h"
 #include "source.h"
+#include "playback_pcm.h"
 
 /* A request owns its path until the worker has released the file and volume.
  * Neither filesystem access nor DMA waits hold the player lock.
@@ -105,15 +106,14 @@ static int play_file(const char *path, bool loop)
 	current.channels = source.channels;
 	current.duration_ms = source.duration_ms;
 	current.compressed = source.compressed;
+	current.input = source.converter.src;
+	current.direct = source.direct;
 	k_mutex_unlock(&player_lock);
-	if (source.compressed) {
-		printk("audio: %s: %u Hz %s 16-bit, MP3%s\n", path, source.sample_rate,
-		       source.channels == 1U ? "mono" : "stereo", loop ? " (loop)" : "");
-	} else {
-		printk("audio: %s: %u Hz %s 16-bit, %u ms%s\n", path, source.sample_rate,
-		       source.channels == 1U ? "mono" : "stereo", source.duration_ms,
-		       loop ? " (loop)" : "");
-	}
+	printk("audio: %s: %u Hz %s %s/%u -> %u-bit %s, %s%s\n", path, source.sample_rate,
+	       source.channels == 1U ? "mono" : "stereo",
+	       pcm_format_name(source.converter.src.format), source.converter.src.valid_bits,
+	       PLAYBACK_BITS, source.direct ? "direct" : "converted",
+	       source.compressed ? "MP3" : "WAV", loop ? " (loop)" : "");
 
 	ret = pcm_output_play(source.sample_rate, source.channels, fill_block, &source);
 	close_ret = audio_source_close(&source);

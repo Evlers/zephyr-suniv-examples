@@ -10,6 +10,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <zephyr/media/pcm.h>
 #include "pcm_output.h"
 
 #define AUDIO_PATH_MAX 96U
@@ -20,6 +21,8 @@ struct audio_status {
 	uint32_t channels;
 	uint32_t duration_ms;
 	bool compressed;
+	bool direct;
+	struct pcm_stream_format input;
 	uint64_t bytes;
 	uint32_t loops;
 	uint32_t read_errors;

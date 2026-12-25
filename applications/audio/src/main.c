@@ -24,7 +24,7 @@ int main(void)
 		return -ENODEV;
 	}
 
-	printk("audio: WAV (PCM16) and MP3 playback from /SD: or /USB:\n");
+	printk("audio: WAV (PCM/float) and MP3 playback from /SD: or /USB:\n");
 	printk("Commands: audio play <path> [loop] | stop | status; fs ls /SD: | /USB:\n");
 	return 0;
 }

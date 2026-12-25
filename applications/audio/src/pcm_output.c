@@ -16,6 +16,7 @@
 #include <zephyr/sys/util.h>
 
 #include "pcm_output.h"
+#include "playback_pcm.h"
 
 #define BLOCK_BYTES 4096U
 #define BLOCK_COUNT 8U
@@ -200,7 +201,7 @@ static int start_codec(uint32_t rate, uint8_t channels)
 		.dai_route = AUDIO_ROUTE_PLAYBACK,
 		.dai_cfg.pcm = {
 			.dir = AUDIO_DAI_DIR_TX,
-			.pcm_width = AUDIO_PCM_WIDTH_16_BITS,
+			.pcm_width = (audio_pcm_width_t)PLAYBACK_BITS,
 			.channels = channels,
 			.block_size = BLOCK_BYTES,
 			.samplerate = (audio_pcm_rate_t)rate,
@@ -297,7 +298,7 @@ int pcm_output_play(uint32_t rate, uint8_t channels, pcm_fill_fn fill, void *con
 	if (!rate_supported(rate) || (channels != 1U && channels != 2U)) {
 		return -ENOTSUP;
 	}
-	block_ms = DIV_ROUND_UP(BLOCK_BYTES * 1000U, rate * channels * sizeof(int16_t));
+	block_ms = DIV_ROUND_UP(BLOCK_BYTES * 1000U, rate * channels * PLAYBACK_BYTES);
 
 	k_mutex_lock(&tx_lock, K_FOREVER);
 	while (!tx.error && !tx.cancelled && !tx.stats.finished) {

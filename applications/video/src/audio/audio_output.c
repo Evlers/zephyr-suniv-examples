@@ -50,77 +50,26 @@ static struct {
 	uint64_t played;
 	int64_t last_progress_ms;
 	int64_t finish_ms, extra_us;
-	int16_t left, right;
+	uint8_t last_frame[2 * PLAYBACK_BYTES];
 	bool configured, finished, pause, muted, frozen, eof;
 	struct clock_point history[4];
 	uint32_t points;
 } st;
 
-static void block_last_samples(const uint8_t *block, uint32_t block_bytes, uint32_t channels,
-			       int16_t *left, int16_t *right)
+static int fade_block(uint32_t bytes, bool fade_in)
 {
-	uint32_t frames = block_bytes / (channels * 2U);
-	const int16_t *pcm = (const int16_t *)block;
+	struct pcm_stream_format fmt = playback_format(st.fmt.sample_rate, st.fmt.channels);
+	size_t stride = pcm_frame_bytes(&fmt);
+	size_t count = MIN(st.fmt.sample_rate / 1000U, bytes / stride);
+	void *planes[] = {tx_block};
 
-	if (channels == 1U) {
-		*left = pcm[frames - 1U];
-		*right = 0;
-	} else {
-		*left = pcm[(frames - 1U) * 2U];
-		*right = pcm[(frames - 1U) * 2U + 1U];
-	}
-}
-
-static void fade_out_block(uint8_t *block, uint32_t block_bytes, uint32_t channels,
-			   uint32_t fade_samples, int16_t left, int16_t right)
-{
-	memset(block, 0, block_bytes);
-	uint32_t frames = block_bytes / (channels * 2U);
-	uint32_t fade = MIN(fade_samples, frames);
-	int16_t *pcm = (int16_t *)block;
-
-	if (fade <= 1U) {
-		return;
-	}
-	int32_t denom = (int32_t)fade - 1;
-
-	for (uint32_t i = 0U; i < fade; i++) {
-		int32_t scale = denom - (int32_t)i;
-
-		if (channels == 1U) {
-			pcm[i] = (int16_t)(((int32_t)left * scale) / denom);
-		} else {
-			pcm[i * 2U] = (int16_t)(((int32_t)left * scale) / denom);
-			pcm[i * 2U + 1U] = (int16_t)(((int32_t)right * scale) / denom);
+	if (!fade_in) {
+		memset(tx_block, 0, bytes);
+		for (size_t i = 0; i < count; ++i) {
+			memcpy(tx_block + i * stride, st.last_frame, stride);
 		}
 	}
-}
-
-static void fade_in_block(uint8_t *block, uint32_t block_bytes, uint32_t channels,
-			  uint32_t fade_samples)
-{
-	uint32_t frames = block_bytes / (channels * 2U);
-	uint32_t fade = MIN(fade_samples, frames);
-	int16_t *pcm = (int16_t *)block;
-
-	if (fade <= 1U) {
-		return;
-	}
-	int32_t denom = (int32_t)fade - 1;
-
-	for (uint32_t i = 0U; i < fade; i++) {
-		int32_t scale = (int32_t)i;
-
-		if (channels == 1U) {
-			pcm[i] = (int16_t)(((int32_t)pcm[i] * scale) / denom);
-		} else {
-			int16_t l = pcm[i * 2U];
-			int16_t r = pcm[i * 2U + 1U];
-
-			pcm[i * 2U] = (int16_t)(((int32_t)l * scale) / denom);
-			pcm[i * 2U + 1U] = (int16_t)(((int32_t)r * scale) / denom);
-		}
-	}
+	return pcm_gain_ramp(&fmt, planes, count, fade_in ? 0 : 65536, fade_in ? 65536 : 0);
 }
 
 /* Save the current DMA interval so a VSYNC sampled just before a callback
@@ -141,7 +90,7 @@ static int fill_slot(void)
 {
 	uint32_t bytes = st.fmt.block_bytes;
 	uint32_t channels = st.fmt.channels;
-	uint32_t fade = st.fmt.sample_rate / 1000U;
+	uint32_t stride = channels * PLAYBACK_BYTES;
 	uint32_t valid = 0;
 
 	if (st.eof || st.count >= ARRAY_SIZE(st.samples)) {
@@ -153,23 +102,30 @@ static int fill_slot(void)
 			return 0;
 		}
 	}
-	if (valid) {
-		if (st.muted) {
-			fade_in_block(tx_block, valid, channels, fade);
+	if (valid % stride) {
+		return -EIO;
+	}
+	if (!valid || st.muted) {
+		int rc = fade_block(valid ? valid : bytes, valid != 0);
+
+		if (rc) {
+			return rc;
 		}
-		block_last_samples(tx_block, bytes, channels, &st.left, &st.right);
+	}
+	if (valid) {
+		/* A final block may be shorter than bytes; save its last valid frame. */
+		memcpy(st.last_frame, tx_block + valid - stride, stride);
 	} else {
 		if (!st.pause) {
 			st.underruns++;
 		}
-		fade_out_block(tx_block, bytes, channels, fade, st.left, st.right);
-		st.left = st.right = 0;
+		memset(st.last_frame, 0, sizeof(st.last_frame));
 	}
 	st.muted = !valid;
 	int rc = audio_codec_write(codec_dev, tx_block, bytes);
 
 	if (!rc) {
-		st.samples[(st.head + st.count) % 2U] = valid / (channels * 2U);
+		st.samples[(st.head + st.count) % 2U] = valid / stride;
 		st.count++;
 	}
 	return rc;
@@ -235,6 +191,7 @@ bool audio_output_device_ready(void)
 int audio_output_configure(const struct audio_stream_info *info)
 {
 	if (!info || !info->sample_rate || !info->channels || !info->block_bytes ||
+	    info->channels > 2 || info->block_bytes % (info->channels * PLAYBACK_BYTES) ||
 	    info->block_bytes > sizeof(tx_block)) {
 		return -EINVAL;
 	}
@@ -244,7 +201,7 @@ int audio_output_configure(const struct audio_stream_info *info)
 	};
 
 	cfg.dai_cfg.pcm.dir = AUDIO_DAI_DIR_TX;
-	cfg.dai_cfg.pcm.pcm_width = AUDIO_PCM_WIDTH_16_BITS;
+	cfg.dai_cfg.pcm.pcm_width = (audio_pcm_width_t)PLAYBACK_BITS;
 	cfg.dai_cfg.pcm.channels = info->channels;
 	cfg.dai_cfg.pcm.block_size = info->block_bytes;
 	cfg.dai_cfg.pcm.samplerate = (audio_pcm_rate_t)info->sample_rate;

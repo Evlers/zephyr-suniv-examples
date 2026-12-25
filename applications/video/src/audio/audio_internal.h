@@ -14,6 +14,7 @@
 
 #include <zephyr/devicetree.h>
 #include <zephyr/media/aac.h>
+#include "playback_pcm.h"
 #include <zephyr/sys/util.h>
 
 #if DT_NODE_HAS_STATUS(DT_NODELABEL(codec), okay) && IS_ENABLED(CONFIG_AUDIO) && \
@@ -24,7 +25,7 @@
 #endif
 
 #define AUDIO_MAX_AAC_BYTES 8192U
-#define AUDIO_MAX_BLOCK     (AAC_DECODER_FRAME_SAMPLES * AAC_DECODER_MAX_CHANNELS * 2U)
+#define AUDIO_MAX_BLOCK     (AAC_DECODER_FRAME_SAMPLES * AAC_DECODER_MAX_CHANNELS * PLAYBACK_BYTES)
 #define AUDIO_MAX_ASC       64U
 
 /**

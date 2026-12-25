@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+
+choice
+	prompt "Playback PCM output"
+	default PLAYER_PCM_S16
+
+config PLAYER_PCM_S16
+	bool "16-bit signed PCM"
+
+config PLAYER_PCM_S24
+	bool "24-bit signed PCM in a 32-bit MSB-aligned word"
+
+config PLAYER_PCM_S32
+	bool "32-bit signed PCM"
+
+endchoice

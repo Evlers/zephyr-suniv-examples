@@ -204,7 +204,13 @@ codec set_prop codec@1c23c00 mute all 0
   不做重采样，须同时被 AAC 解码器和内部 codec DAC 支持（7350/64000 Hz 由
   codec DAC 拒绝，176.4k/192k 超出 AAC-LC 解码器范围）。HE-AAC/SBR/PS、
   AAC-Main、5.1 等多声道及 7.35k/64k 等不支持的配置返回错误。内部 codec
-  输出 16-bit PCM；板子没有可用内部 codec 时忽略音轨，退回纯视频时钟播放。
+  默认输出 16-bit PCM。板子没有可用内部 codec 时忽略音轨，退回纯视频时钟播放。
+- `CONFIG_PLAYER_PCM_S16` 保持 AAC 原有 PCM16 直通路径。选择
+  `CONFIG_PLAYER_PCM_S24` 或 `CONFIG_PLAYER_PCM_S32` 时，AAC 以紧凑 24 位输出，
+  转换为高位对齐的 32 位字。输出设备须支持所选格式和 DMA 回调，当前内部
+  codec 只接受 16 位。音频时钟按有效采样帧计时，不计末块填充。
+  每块 1024 帧，双声道下宽格式每块 8 KiB，16 位每块 4 KiB。
+  暂停和恢复使用 `CONFIG_PCM_GAIN` 的线性淡出和淡入。
   字幕和其他附加轨道忽略，MJPEG/JPEG 播放不在本示例内。
 - 音画同步使用独立音频线程和 64 KiB Zephyr 环形缓冲。编辑边界、起始静音和
   尾帧按绝对采样位置计算。开始播放或定位时先填满缓冲（双声道 16 块、单声道

@@ -65,7 +65,12 @@ RING_BUF_DECLARE(pcm_ring, AUDIO_RING_BYTES);
 static bool ring_eof;
 
 static uint8_t read_buf[AUDIO_MAX_AAC_BYTES] __aligned(32);
+#if PLAYBACK_BITS == 16
 static int16_t pcm_buf[AAC_DECODER_PCM16_SAMPLES] __aligned(32);
+#else
+static uint8_t pcm_buf[AUDIO_MAX_BLOCK] __aligned(32);
+static struct pcm_converter converter;
+#endif
 static uint8_t pending_buf[AUDIO_PENDING_BYTES] __aligned(32);
 static size_t pending_len;
 static uint8_t silence_block[AUDIO_MAX_BLOCK];
@@ -298,6 +303,19 @@ static int configure_aac(const struct mp4_track *track, uint32_t *rate_out,
 	    channels > AAC_DECODER_MAX_CHANNELS) {
 		return -ENOTSUP;
 	}
+#if PLAYBACK_BITS != 16
+	struct pcm_stream_format in = {
+		.sample_rate = rate,
+		.channels = channels,
+		.format = PCM_S24_3LE,
+	};
+	struct pcm_stream_format out = playback_format(rate, channels);
+
+	rc = pcm_converter_init(&converter, &in, &out, PCM_MAP_AUTO);
+	if (rc) {
+		return rc;
+	}
+#endif
 	*rate_out = rate;
 	*channels_out = channels;
 	return 0;
@@ -311,6 +329,24 @@ int audio_stream_validate(const struct mp4_track *track)
 	int rc = media_validate_time(track);
 
 	return rc ? rc : configure_aac(track, &rate, &channels);
+}
+
+static int decode_pcm(size_t size, uint32_t *frames)
+{
+#if PLAYBACK_BITS == 16
+	return aac_decoder_decode(&decoder, read_buf, size, pcm_buf, frames);
+#else
+	const uint8_t *packed;
+	int rc = aac_decoder_decode_pcm24(&decoder, read_buf, size, &packed, frames);
+
+	if (rc) {
+		return rc;
+	}
+	const void *src[] = {packed};
+	void *dst[] = {pcm_buf};
+
+	return pcm_convert_frames(&converter, src, *frames, dst, AAC_DECODER_FRAME_SAMPLES);
+#endif
 }
 
 static void audio_worker(void *a, void *b, void *c)
@@ -378,7 +414,7 @@ static void audio_worker(void *a, void *b, void *c)
 		uint32_t decoded = 0;
 		uint32_t before = k_cycle_get_32();
 
-		rc = aac_decoder_decode(&decoder, read_buf, sample.size, pcm_buf, &decoded);
+		rc = decode_pcm(sample.size, &decoded);
 		uint32_t decode_us = k_cyc_to_us_floor32(k_cycle_get_32() - before);
 		k_spinlock_key_t key = k_spin_lock(&stream_lock);
 
@@ -405,7 +441,7 @@ static void audio_worker(void *a, void *b, void *c)
 			continue;
 		}
 		if (slice.gap) {
-			rc = emit_silence(slice.gap * channels * 2U);
+			rc = emit_silence(slice.gap * channels * PLAYBACK_BYTES);
 			if (rc) {
 				error = rc;
 				break;
@@ -413,8 +449,8 @@ static void audio_worker(void *a, void *b, void *c)
 		}
 		uint32_t skip = slice.skip;
 		uint32_t frames = slice.frames;
-		const uint8_t *pcm = (const uint8_t *)(pcm_buf + (size_t)skip * channels);
-		size_t bytes = (size_t)frames * channels * 2U;
+		const uint8_t *pcm = (const uint8_t *)pcm_buf + (size_t)skip * channels * PLAYBACK_BYTES;
+		size_t bytes = (size_t)frames * channels * PLAYBACK_BYTES;
 
 		rc = emit_bytes(pcm, bytes);
 		if (rc != 0) {
@@ -514,7 +550,7 @@ int audio_stream_start(const char *path, uint64_t file_size, unsigned int id,
 	}
 	first_index = index;
 
-	uint32_t block_bytes = AAC_DECODER_FRAME_SAMPLES * channels * 2U;
+	uint32_t block_bytes = AAC_DECODER_FRAME_SAMPLES * channels * PLAYBACK_BYTES;
 	int64_t duration_us = edit_end_us - edit_start_us;
 
 	if (duration_us < 0) {

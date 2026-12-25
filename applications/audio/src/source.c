@@ -11,6 +11,7 @@
 #include <zephyr/sys/util.h>
 
 #include "source.h"
+#include "playback_pcm.h"
 
 int audio_source_close(struct audio_source *source)
 {
@@ -31,27 +32,52 @@ static bool is_mp3(const char *path)
 
 static int prepare(struct audio_source *source)
 {
+	struct pcm_stream_format in;
 	int ret;
 
 	if (source->compressed) {
 		ret = mp3_file_start(&source->mp3, &source->file);
-		if (!ret) {
-			source->sample_rate = source->mp3.rate;
-			source->channels = source->mp3.channels;
+		if (ret) {
+			return ret;
 		}
-		return ret;
-	}
+		in = (struct pcm_stream_format){
+			.sample_rate = source->mp3.rate,
+			.channels = source->mp3.channels,
+			.format = PCM_S16_LE,
+			.valid_bits = 16,
+		};
+	} else {
+		ret = wav_file_start(&source->file, &source->wav);
+		if (ret) {
+			return ret;
+		}
+		in = source->wav.pcm;
+		source->remaining = source->wav.data_size;
+		uint64_t frames = source->remaining / source->wav.block_align;
+		uint64_t seconds = frames / in.sample_rate;
 
-	ret = wav_parse(&source->file, &source->wav);
-	if (ret) {
-		return ret;
+		if (seconds > UINT32_MAX / 1000U) {
+			source->duration_ms = UINT32_MAX;
+		} else {
+			uint64_t ms = seconds * 1000U +
+				      (frames % in.sample_rate) * 1000U / in.sample_rate;
+
+			source->duration_ms = MIN(ms, UINT32_MAX);
+		}
 	}
-	source->remaining = source->wav.data_size;
-	source->sample_rate = source->wav.sample_rate;
-	source->channels = source->wav.channels;
-	source->duration_ms = (uint64_t)source->remaining * 1000U /
-			      ((uint64_t)source->sample_rate * source->wav.block_align);
-	return fs_seek(&source->file, source->wav.data_offset, FS_SEEK_SET);
+	if (in.channels > 2 || (in.channel_mask &&
+	    in.channel_mask != (in.channels == 2 ? 3U : 4U))) {
+		return -ENOTSUP;
+	}
+	struct pcm_stream_format out = playback_format(in.sample_rate, in.channels);
+
+	source->sample_rate = in.sample_rate;
+	source->channels = in.channels;
+	source->input_frame = pcm_frame_bytes(&in);
+	source->output_frame = pcm_frame_bytes(&out);
+	source->direct = in.format == out.format && in.valid_bits == out.valid_bits &&
+			 in.valid_bits == 8U * pcm_sample_bytes(in.format);
+	return pcm_converter_init(&source->converter, &in, &out, PCM_MAP_AUTO);
 }
 
 int audio_source_open(struct audio_source *source, const char *path, bool loop)
@@ -114,10 +140,48 @@ static bool at_end(const struct audio_source *source)
 	return source->compressed ? !source->mp3.available : !source->remaining;
 }
 
+/* Read whole source frames and report only valid output bytes. */
+static int read_frames(struct audio_source *source, uint8_t *dst, size_t capacity, size_t *written)
+{
+	size_t frames = capacity / source->output_frame;
+	uint8_t *input = source->direct ? dst : source->staging;
+	int ret;
+
+	if (!source->direct) {
+		frames = MIN(frames, sizeof(source->staging) / source->input_frame);
+	}
+	size_t bytes = frames * source->input_frame;
+
+	if (source->compressed) {
+		ret = mp3_file_read(&source->mp3, &source->file, input, bytes, &bytes);
+	} else {
+		bytes = MIN(bytes, source->remaining);
+		ret = wav_read_exact(&source->file, input, bytes);
+		if (!ret) {
+			source->remaining -= bytes;
+		}
+	}
+	if (ret || !bytes || bytes % source->input_frame) {
+		return ret ? ret : -EIO;
+	}
+	frames = bytes / source->input_frame;
+	*written = frames * source->output_frame;
+	if (source->direct) {
+		return 0;
+	}
+	const void *src[] = {input};
+	void *out[] = {dst};
+
+	return pcm_convert_frames(&source->converter, src, frames, out, capacity / source->output_frame);
+}
+
 int audio_source_read(struct audio_source *source, uint8_t *block, size_t size, bool *last)
 {
 	size_t done = 0;
 
+	if (!size || !source->output_frame || size % source->output_frame) {
+		return -EINVAL;
+	}
 	while (done < size) {
 		size_t bytes;
 		int ret;
@@ -131,25 +195,21 @@ int audio_source_read(struct audio_source *source, uint8_t *block, size_t size, 
 				return ret;
 			}
 		}
-		if (source->compressed) {
-			ret = mp3_file_read(&source->mp3, &source->file, block + done,
-					    size - done, &bytes);
-		} else {
-			bytes = MIN(size - done, (size_t)source->remaining);
-			ret = wav_read_exact(&source->file, block + done, bytes);
-			if (!ret) {
-				source->remaining -= bytes;
-			}
-		}
-		if (ret != 0 || !bytes) {
-			return ret ? ret : -EIO;
+		ret = read_frames(source, block + done, size - done, &bytes);
+		if (ret) {
+			return ret;
 		}
 		done += bytes;
 		/* Reuse a complete short WAV already in this block. Leave any
 		 * partial repeat to the file reader so its position stays exact.
 		 */
 		if (source->loop && !source->compressed && !source->remaining) {
-			size_t period = source->wav.data_size;
+			uint64_t frames = source->wav.data_size / source->input_frame;
+
+			if (frames > done / source->output_frame) {
+				continue;
+			}
+			size_t period = (size_t)frames * source->output_frame;
 
 			while (done >= period && size - done >= period) {
 				memcpy(block + done, block + done - period, period);

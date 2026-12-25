@@ -48,7 +48,7 @@ bool pcm_output_ready(void);
 void pcm_output_reset(void);
 
 /**
- * @brief Play a PCM16 stream synchronously from one worker thread.
+ * @brief Play the configured PCM stream synchronously from one worker thread.
  *
  * @param rate Sample rate in Hz.
  * @param channels Mono or stereo channel count.

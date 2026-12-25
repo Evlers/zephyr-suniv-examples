@@ -63,7 +63,7 @@ status.
 | `drivers/usb_host_msc` | USB host mode, read-only MSC (BOT/SCSI), FAT16/FAT32 list and file CRC |
 | `applications/minimal` | UART console, tick, INTC, MMU/cache, shell, reboot |
 | `applications/littlefs` | LittleFS mount, read/write, persistence |
-| `applications/audio` | WAV PCM16 and MP3 playback over `/SD:` or `/USB:`, `fs` shell, USB MSC transfer to TF |
+| `applications/audio` | WAV (PCM/float) and MP3 playback over `/SD:` or `/USB:`, `fs` shell, USB MSC transfer to TF |
 | [`applications/video`](applications/video/README.md) | `video play` for MP4 AVC/AAC playback with Zephyr Video M2M and audio-master sync, pause, resume, seek, USB MSC transfer |
 | [`applications/lvgl`](applications/lvgl/README.md) | LVGL v9 official demos on Evlers Reel / MangoPi R3 / Lichee Nano with DIRECT scanout, double/triple buffering and GT911 touch |
 | [`applications/reel_diagnostics`](applications/reel_diagnostics/README.md) | Evlers Reel hardware diagnostics: 480x800 LVGL touch UI and `reel` shell commands (display/touch/audio/NOR/TF/PMIC/TWI/DMA/GPIO) |

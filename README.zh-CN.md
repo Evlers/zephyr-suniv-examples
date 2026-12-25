@@ -57,7 +57,7 @@ python zephyr-suniv-examples/patches/apply.py zephyr status
 | `drivers/usb_host_msc` | USB Host 模式、只读 MSC (BOT/SCSI)、FAT16/FAT32 目录与文件 CRC |
 | `applications/minimal` | UART console、tick、INTC、MMU/cache、shell、reboot |
 | `applications/littlefs` | LittleFS 挂载、读写、持久化 |
-| `applications/audio` | `/SD:` 或 `/USB:` 上的 WAV PCM16 和 MP3 播放、`fs` shell、USB MSC 写入 TF |
+| `applications/audio` | `/SD:` 或 `/USB:` 上的 WAV（PCM/Float）和 MP3 播放、`fs` shell、USB MSC 写入 TF |
 | [`applications/video`](applications/video/README.md) | `video play` 命令行播放 MP4 AVC/AAC，支持音频主时钟同步、暂停、恢复、定位和 USB MSC 传输 |
 | [`applications/lvgl`](applications/lvgl/README.md) | Evlers Reel / MangoPi R3 / Lichee Nano 上的 LVGL v9 官方 demo，DIRECT 直扫、双/三缓冲、GT911 触摸 |
 | [`applications/reel_diagnostics`](applications/reel_diagnostics/README.md) | Evlers Reel 硬件诊断：480x800 LVGL 触控界面和 `reel` 串口命令（显示/触摸/音频/NOR/TF/PMIC/TWI/DMA/GPIO） |

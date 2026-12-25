@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 rsource "../../drivers/Kconfig"
+rsource "../../common/audio/Kconfig"
 
 config VIDEO_MP4_SAMPLE_KIB
 	int "Maximum encoded video sample size (KiB)"

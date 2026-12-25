@@ -20,11 +20,16 @@ struct audio_source {
 	enum media_volume_id volume;
 	struct wav_info wav;
 	struct mp3_file mp3;
+	struct pcm_converter converter;
+	uint8_t staging[4096] __aligned(8);
+	size_t input_frame;
+	size_t output_frame;
+	bool direct;
 	uint32_t sample_rate;
 	uint32_t duration_ms;
 	uint8_t channels;
 	bool compressed;
-	uint32_t remaining;
+	uint64_t remaining;
 	uint32_t loops;
 	uint64_t bytes;
 	bool loop;
@@ -38,19 +43,20 @@ struct audio_source {
  * @param loop True to rewind at the end of the data chunk.
  *
  * @retval 0 Reader ready.
- * @return Negative volume, filesystem or format or decoder error.
+ * @return Negative volume, filesystem, format or decoder error.
  */
 int audio_source_open(struct audio_source *source, const char *path, bool loop);
 
 /**
- * @brief Read one PCM block and pad a short final block with zeros.
+ * @brief Read one output PCM block and pad a short final block with zeros.
  *
  * @param[in,out] source Open reader and payload counters.
  * @param[out] block Destination PCM buffer.
- * @param size Block capacity in bytes, aligned to a complete PCM frame.
+ * @param size Block capacity in bytes, a multiple of the output PCM frame.
  * @param[out] last True when this block ends non-looping playback.
  *
  * @retval 0 One block is ready.
+ * @retval -EINVAL Invalid or unaligned block size.
  * @retval -ENODATA No more blocks remain in a non-looping stream.
  * @retval -EIO The file ended before its declared payload.
  * @return Other negative filesystem or decoder error.

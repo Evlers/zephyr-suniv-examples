@@ -30,7 +30,7 @@ struct audio_output_stats {
 bool audio_output_device_ready(void);
 
 /**
- * @brief Configure the codec for 16-bit PCM playback.
+ * @brief Configure the codec for the selected PCM output width.
  *
  * @param info Stream format and DMA block size in bytes.
  *

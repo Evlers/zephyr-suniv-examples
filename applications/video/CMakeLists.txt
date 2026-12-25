@@ -6,6 +6,8 @@ project(suniv_video_app)
 
 add_subdirectory(../../common/media media)
 
+target_include_directories(app PRIVATE ../../common/audio)
+
 target_include_directories(app PRIVATE
 	src/audio
 	src/video

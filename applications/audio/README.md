@@ -1,7 +1,7 @@
 # audio
 
 Evlers Reel / MangoPi R3 的独立 WAV 和 MP3 播放示例，不依赖 LVGL 或显示栈。
-播放线程从 FAT 卷读取文件，将 PCM16 WAV 或 MP3 解码后的 PCM 交给内部 codec 通过 DMA 输出。
+播放线程从 FAT 卷读取文件，按目标格式转换 WAV 或 MP3 解码数据，由内部 codec 通过 DMA 输出。
 
 | 存储方式 | 路径 | 用法 |
 |---|---|---|
@@ -17,9 +17,9 @@ USB Host 和 USB MSC 设备模式使用同一个控制器，构建时选择其�
 | `src/main.c` | 初始化存储，确认 codec 就绪，打印启动提示 |
 | `src/shell.c` | 解析 `audio play`、`stop` 和 `status`，输出状态 |
 | `src/player.c` | 串行处理播放请求，管理停止、资源释放和结果统计 |
-| `src/source.c` | 持有卷和文件，选择格式，按块读取、循环及补零 |
+| `src/source.c` | 持有卷和文件，选择格式，按块读取、转换、循环及补零 |
 | `src/pcm_output.c` | 管理 PCM 环形缓冲、codec、DMA 回调和末尾排空 |
-| `src/formats/wav.c` | 解析 RIFF/WAVE 头，校验 PCM 格式和数据范围 |
+| `src/formats/wav.c` | 对接文件系统与通用 WAV 解析器 |
 | `src/formats/mp3.c` | 分块读取 MP3，调用组件解码器并保留跨 PCM 块的余量 |
 
 USB Host、设备端 MSC 和卷挂载由 [common/media](../../common/media) 统一管理。
@@ -146,8 +146,9 @@ codec set_prop codec@1c23c00 mute all 0       # 取消静音
 
 ## 说明
 
-- 播放线程把 WAV 数据直接读入 Zephyr 环形缓冲（8 × 4 KiB）。每次读取完成后
-  一起发布数据和末块标志。文件读取期间不持有输出锁。
+- 输入格式与目标格式一致时，WAV 数据或 MP3 解码结果直接写入 Zephyr 环形缓冲
+  （8 × 4 KiB）；需要转换时先经 4 KiB 工作缓冲转换。每次读取完成后一起发布
+  数据和末块标志。文件读取期间不持有输出锁。
 - 预填完成或读到末块时启动 codec，先提交两个 DMA 块。系统工作队列中的
   `tx_done` 回调继续补块。存储供数不及时以静音维持输出，累计欠载次数。
   缓冲已满或等待排空时，播放线程通过条件变量等待 DMA 进展、停止或错误通知。
@@ -184,16 +185,20 @@ codec set_prop codec@1c23c00 mute all 0       # 取消静音
   重新解析并重置解码历史。`audio status` 的 `bytes` 统计已填入缓冲的有效 PCM
   字节，不含末块补零。MP3 状态显示格式，不按首帧码率估计 VBR 总时长。
 
-## 支持的 WAV 格式
+## WAV 与 PCM 输出
 
-播放线程遇到不支持的格式时会将 `last_result` 设为 `-ENOTSUP`。
-
-- PCM（format tag 1，或 0xFFFE 且完整子格式 GUID 为 PCM）、16-bit、单声道或
-  双声道；
-- 采样率须在 suniv codec 支持范围内：8k / 11.025k / 12k / 16k / 22.05k /
-  24k / 32k / 44.1k / 48k / 88.2k / 96k / 176.4k / 192k；
-- 非 16-bit 或其它采样率请先转换：
-
-```sh
-ffmpeg -i in.wav -c:a pcm_s16le -ar 48000 -ac 2 out.wav
-```
+- 支持单声道和双声道 RIFF/WAVE，含 PCM8、16、24、32 位、IEEE Float32/64
+  和 WAVE_FORMAT_EXTENSIBLE。扩展格式的整数有效位按高位对齐。
+  声道掩码可省略，指定时仅接受单声道中置或双声道前左、前右。
+- 不重采样。内部 codec 支持 8、11.025、12、16、22.05、24、32、44.1、
+  48、88.2、96、176.4 和 192 kHz。数据区必须由完整采样帧组成。
+- `CONFIG_WAV_PARSER` 提供元数据。`CONFIG_PCM_CONVERT` 负责位深转换，
+  `CONFIG_PCM_CONVERT_FLOAT64` 增加双精度浮点输入。转换使用 4 KiB 工作缓冲，
+  降低整数位深时舍入并饱和。MP3 的原生输出仍为 PCM16，目标位宽不同时由转换层扩展。
+- 与 video 共用 `common/audio/Kconfig`。默认 `CONFIG_PLAYER_PCM_S16`
+  直接适配内部 codec。`CONFIG_PLAYER_PCM_S24` 使用 32 位字的高 24 位，
+  `CONFIG_PLAYER_PCM_S32` 使用完整 32 位字。后两项需要支持该格式及写入回调的输出设备，
+  当前内部 codec 拒绝不支持的宽度。选择输出位宽不会自动启用外置 I²S。
+- `audio status` 显示输入容器、有效位数、输出位宽和是否转换。
+  `bytes` 统计有效输出字节。输出块恒为 4096 字节，双声道 16 位时有
+  1024 帧，双声道 24/32 位时有 512 帧。

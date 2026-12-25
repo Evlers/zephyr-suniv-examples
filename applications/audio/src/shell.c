@@ -11,6 +11,7 @@
 #include <zephyr/shell/shell.h>
 
 #include "player.h"
+#include "playback_pcm.h"
 
 static int cmd_play(const struct shell *sh, size_t argc, char **argv)
 {
@@ -67,13 +68,14 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 	audio_player_status(&status);
 	shell_print(sh, "state=%s last_result=%d", status.busy ? "busy" : "idle",
 		    status.last_result);
-	if (status.compressed) {
-		shell_print(sh, "file: %s (%u Hz %s 16-bit, MP3)", status.path,
-			    status.sample_rate, status.channels == 1U ? "mono" : "stereo");
-	} else if (status.sample_rate != 0U) {
-		shell_print(sh, "file: %s (%u Hz %s 16-bit, %u ms)", status.path,
-			    status.sample_rate, status.channels == 1U ? "mono" : "stereo",
-			    status.duration_ms);
+	if (status.sample_rate) {
+		shell_print(sh, "file: %s (%u Hz %s %s)", status.path, status.sample_rate,
+			    status.channels == 1U ? "mono" : "stereo", status.compressed ? "MP3" : "WAV");
+		shell_print(sh, "pcm: %s/%u -> %u-bit %s", pcm_format_name(status.input.format),
+			    status.input.valid_bits, PLAYBACK_BITS, status.direct ? "direct" : "converted");
+		if (!status.compressed) {
+			shell_print(sh, "duration: %u ms", status.duration_ms);
+		}
 	}
 	shell_print(sh, "app: blocks=%u underruns=%u drops=%u loops=%u "
 		    "read_errors=%u bytes=%llu",
@@ -98,4 +100,4 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 	SHELL_SUBCMD_SET_END);
 
 SHELL_CMD_REGISTER(audio, &audio_cmds,
-		   "WAV (PCM16) and MP3 audio player over /SD: or /USB:", NULL);
+		   "WAV (PCM/float) and MP3 audio player over /SD: or /USB:", NULL);
