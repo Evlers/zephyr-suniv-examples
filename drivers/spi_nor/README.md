@@ -1,7 +1,6 @@
 # spi_nor
 
-SPI0 NOR 示例：`spi_suniv`（Zephyr `spi_context`）+ Zephyr `jedec,spi-nor` +
-运行时 SFDP，提供 `flash`/`spi_id` shell 命令。
+通过 SPI0 读取 NOR 的 JEDEC ID、容量和数据。R3 使用 PC0–PC3（CLK、CS0、MISO、MOSI）。
 
 ## 构建
 
@@ -13,24 +12,15 @@ west build -p always -b mangopi_r3/f1c200s \
 
 ## 命令
 
+**NOR 起始地址 `0x0` 可能存有引导程序。** 仅在确认可擦写的空闲分区使用
+`flash write` 和 `flash erase`。下面的命令只读。
+
 ```text
-device list
 spi_id
 flash page_info flash0 0
 flash read flash0 0 16
-flash write flash0 0 0xdeadbeef
-flash read flash0 0 16
-flash erase flash0 0
-spi_tx_test 578
 spi_tx_test 8192
-spi_duplex_test 1024
 spi_duplex_test 8192
 ```
 
-## 说明
-
-- SPI0：PC0=CLK、PC1=CS0、PC2=MISO、PC3=MOSI，复用功能 2，50 MHz；
-- Flash：Winbond W25Q128，JEDEC `EF 40 18`，16 MiB，SFDP；
-- `flash write`/`flash erase` 会修改 NOR。测试第 0 页后请擦回空白，避免影响
-  `0x0` 启动区复位进 FEL。
-- `spi_tx_test` 验证 TX-only DMA，`spi_duplex_test` 验证等长全双工 DMA。
+`spi_tx_test` 和 `spi_duplex_test` 分别演示仅发送和全双工 DMA，均使用 NOR 读指令。

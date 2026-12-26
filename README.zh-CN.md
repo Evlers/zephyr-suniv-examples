@@ -2,63 +2,49 @@
 
 [English](README.md) | 简体中文
 
-Allwinner suniv 系列（F1C100s / F1C200s）的驱动示例和应用示例。
+Allwinner suniv（F1C100s / F1C200s）的 Zephyr 应用与驱动示例。
+[工作区指南](https://github.com/Evlers/suniv-zephyr-meta)介绍环境准备和烧录方法。
+从下表选择示例，在工作区根目录执行对应的 `west build` 命令。
 
-本仓库包含示例源码、共享辅助代码、配置、Zephyr 补丁系列和说明。
+共用代码按功能分为[存储和 USB](common/media/)、[PCM 输出格式](common/audio/) 和 [MP4 读取](common/video/)。
 
-本仓库是 [suniv Zephyr 工作区](https://github.com/Evlers/suniv-zephyr-meta)
-中的 `zephyr-suniv-examples` west project。工作区仓库提供 west manifest、
-环境设置以及完整的构建和烧录流程。示例都在工作区根目录构建，构建目录位于
-工作区根目录的 `build/<name>`，不在本仓库内。
-
-## 目录
-
-```text
-zephyr-suniv-examples/
-├── common/                     # 显示写回哨兵、FAT/USB 媒体卷和视频公共辅助
-├── patches/                    # 示例使用的 Zephyr 补丁系列
-├── drivers/                    # 驱动示例（见下方“示例”）
-└── applications/               # 应用示例（见下方“示例”）
-```
-
-## 补丁
-
-esp-hosted 示例需要先在 Zephyr 检出上应用 esp-hosted-mcu 补丁系列。
-USB HID 示例使用 `usbd_hid` 补丁，避免接口关闭时重新提交已取消的 OUT 传输；
-USB MSC 示例使用 `usbd_msc` 补丁处理定长 INQUIRY 字段。
-`west update` 后在工作区根目录执行：
+ESP-Hosted、USB HID 和 USB MSC 需要 [Zephyr 补丁](patches/README.zh-CN.md)。
+更新依赖后，在工作区根目录执行以下命令。脚本会在 Zephyr 仓库中暂存补丁改动。
 
 ```sh
 python zephyr-suniv-examples/patches/apply.py zephyr
 python zephyr-suniv-examples/patches/apply.py zephyr status
 ```
 
-各系列和上游状态见 [patches/README.md](patches/README.md)。
+## 应用示例
 
-## 示例
+| 示例 | 功能 |
+|---|---|
+| [`applications/minimal`](applications/minimal/README.md) | 串口控制台、系统信息与复位 |
+| [`applications/littlefs`](applications/littlefs/README.md) | 在 SPI NOR 上读写 LittleFS |
+| [`applications/audio`](applications/audio/README.md) | 从 TF 卡或 U 盘播放 WAV 和 MP3 |
+| [`applications/video`](applications/video/README.md) | MP4 播放、AAC 音画同步、暂停与定位 |
+| [`applications/lvgl`](applications/lvgl/README.md) | LVGL v9 官方 demo、触摸与显示配置 |
+| [`applications/reel_diagnostics`](applications/reel_diagnostics/README.md) | Reel 触控诊断界面和串口命令 |
+| [`applications/esp-hosted`](applications/esp-hosted/README.md) | 通过 SPI1 连接 ESP32-C3/C5/C6 使用 Wi-Fi |
 
-| 路径 | 内容 |
-| --- | --- |
-| `drivers/spi_nor` | SPI NOR、`jedec,spi-nor`、SFDP、`flash`/`spi_id` shell |
-| `drivers/dma` | NDMA/DDMA M2M、块链表、自动拆分、`dma_copy`/`dma_sg` |
-| `drivers/gpio` | PA-PF GPIO、输出/输入/上下拉、PE0 边沿中断 |
-| `drivers/mmc` | SD/MMC 初始化、多块/压力读、写回与恢复 |
-| `drivers/i2c` | TWI0 中断 + 异步回调、NS2009 读取、重复 START、NACK 与恢复 |
-| `drivers/counter` | timer1 只读 counter、timer2 alarm/periodic |
-| `drivers/lradc` | 6-bit LRADC 单通道采样、ADC shell |
-| `drivers/pwm` | suniv 两通道 PWM、Evlers Reel PE6 背光、安全关闭 |
-| `drivers/watchdog` | 通过 `wdt_test` 启动、喂狗、关闭并验证超时复位 |
-| `drivers/display` | DEBE/TCON0 RGB、P0397BR009（ST7701S）、VSYNC 双缓冲、彩条 |
-| `drivers/audio` | 内部 codec 内置旋律播放 DMA、麦克风到扬声器双向 DMA 回环驱动测试 |
-| `drivers/video` | Evlers Reel / MangoPi R3 / Lichee Nano 上的 VE JPEG/MJPEG 与 MP4/AVC 驱动测试、DEFE 显示、可选 FAT/SD/USB 文件播放与 USB MSC 传输 |
-| `drivers/usb_cdc_acm` | USB device 模式、MUSB UDC/PHY、CDC ACM 回环、HS/FS |
-| `drivers/usb_msc` | USB device MSC、专用 4 MiB RAM disk、裸块 fill/CRC/verify |
-| `drivers/usb_hid` | USB device 自定义 HID、64 字节 input/output/feature 报告 |
-| `drivers/usb_host_msc` | USB Host 模式、只读 MSC (BOT/SCSI)、FAT16/FAT32 目录与文件 CRC |
-| `applications/minimal` | UART console、tick、INTC、MMU/cache、shell、reboot |
-| `applications/littlefs` | LittleFS 挂载、读写、持久化 |
-| `applications/audio` | `/SD:` 或 `/USB:` 上的 WAV（PCM/Float）和 MP3 播放、`fs` shell、USB MSC 写入 TF |
-| [`applications/video`](applications/video/README.md) | `video play` 命令行播放 MP4 AVC/AAC，支持音频主时钟同步、暂停、恢复、定位和 USB MSC 传输 |
-| [`applications/lvgl`](applications/lvgl/README.md) | Evlers Reel / MangoPi R3 / Lichee Nano 上的 LVGL v9 官方 demo，DIRECT 直扫、双/三缓冲、GT911 触摸 |
-| [`applications/reel_diagnostics`](applications/reel_diagnostics/README.md) | Evlers Reel 硬件诊断：480x800 LVGL 触控界面和 `reel` 串口命令（显示/触摸/音频/NOR/TF/PMIC/TWI/DMA/GPIO） |
-| `applications/esp-hosted` | Evlers Reel / MangoPi R3 / Lichee Nano 的 esp-hosted-mcu Wi-Fi（SPI1，ESP32-C3/C6/C5）、板级接线、band/5 GHz（C5） |
+## 驱动示例
+
+| 示例 | 功能 |
+|---|---|
+| [`drivers/audio`](drivers/audio/README.md) | 内置试音与麦克风回环 |
+| [`drivers/display`](drivers/display/README.md) | 彩条、图层、缩放与写回 |
+| [`drivers/video`](drivers/video/README.md) | VE 硬件解码 JPEG、MJPEG 和 H.264 |
+| [`drivers/gpio`](drivers/gpio/README.md) | 引脚配置、电平和边沿中断 |
+| [`drivers/i2c`](drivers/i2c/README.md) | TWI0 读写、异步传输与总线恢复 |
+| [`drivers/lradc`](drivers/lradc/README.md) | 6 位 ADC 采样 |
+| [`drivers/pwm`](drivers/pwm/README.md) | Reel 背光调节 |
+| [`drivers/counter`](drivers/counter/README.md) | 定时器读数、周期与单次闹钟 |
+| [`drivers/dma`](drivers/dma/README.md) | 内存复制与分散聚集传输 |
+| [`drivers/watchdog`](drivers/watchdog/README.md) | 喂狗、停用与超时复位 |
+| [`drivers/mmc`](drivers/mmc/README.md) | SD/MMC 卡读写和压力测试 |
+| [`drivers/spi_nor`](drivers/spi_nor/README.md) | SPI NOR 识别、读取与 SPI DMA |
+| [`drivers/usb_cdc_acm`](drivers/usb_cdc_acm/README.md) | USB 虚拟串口回环 |
+| [`drivers/usb_hid`](drivers/usb_hid/README.md) | 自定义 64 字节 HID 报告 |
+| [`drivers/usb_msc`](drivers/usb_msc/README.md) | 将 4 MiB RAM 盘共享给电脑 |
+| [`drivers/usb_host_msc`](drivers/usb_host_msc/README.md) | 只读挂载 U 盘、列目录与文件校验 |

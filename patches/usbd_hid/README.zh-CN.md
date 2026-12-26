@@ -2,8 +2,8 @@
 
 简体中文 | [English](README.md)
 
-适用于 Zephyr v4.5.0 的本地补丁，供 `drivers/usb_hid` 使用，尚未提交上游。
+适用于 Zephyr v4.5.0 的 [USB HID 示例](../../drivers/usb_hid/README.md)。
+按[补丁说明](../README.zh-CN.md)应用 `usbd_hid` 系列。
 
-协议栈关闭端点时，排队中的 OUT 请求以 `-ECONNABORTED` 完成。此时 HID 类可能仍标记为启用，完成回调若再次安排接收，工作队列就可能向已关闭的端点提交缓冲区。
-
-`0001` 保留取消请求的缓冲区释放流程，跳过本次重新提交。成功传输和其他错误的处理保持原样。下一次配置接口时，`usbd_hid_enable()` 会重新安排接收。
+关闭端点时，`0001` 释放因 `-ECONNABORTED` 取消的 OUT 请求，避免重新提交到已关闭的端点。
+下一次配置接口时恢复接收。

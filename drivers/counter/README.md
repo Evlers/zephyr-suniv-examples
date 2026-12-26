@@ -1,7 +1,6 @@
 # counter
 
-suniv timer1/timer2 counter 示例。timer1 是系统 clocksource，只读；timer2 支持
-free-running、periodic、one-shot 和单通道相对 alarm。
+timer1 是系统时钟源，只能读取。timer2 支持周期定时、单次定时和一路相对闹钟。
 
 ## 构建
 
@@ -22,10 +21,4 @@ timer oneshot timer2 0 10000
 timer stop timer2
 ```
 
-## 说明
-
-- timer1 只读，不能重配置或用作 alarm；它必须保持为 system clocksource。
-- timer2 的 alarm 是相对模式，同一时刻只支持一个 alarm channel。
-- timer2 的 periodic top callback 与 alarm 不能同时启用，设置 alarm 会清掉
-  periodic top callback。
-- timer1/timer2 都运行在 12 MHz（24 MHz / 2），与 system tick 一致。
+`counter_alarm 10` 设置 10 ms 相对闹钟。timer2 不能同时使用周期回调和闹钟，设置闹钟会清除周期回调。

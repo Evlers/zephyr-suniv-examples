@@ -2,69 +2,49 @@
 
 [简体中文](README.zh-CN.md) | English
 
-Driver and application examples for the Allwinner suniv family
-(F1C100s / F1C200s).
+Zephyr applications and driver examples for Allwinner suniv (F1C100s / F1C200s).
+See the [workspace guide](https://github.com/Evlers/suniv-zephyr-meta) for setup and flashing.
+Choose an example below and run its `west build` command from the workspace root.
 
-This repository contains example sources, shared helpers, configuration,
-Zephyr patch series and documentation.
+Shared code covers [storage and USB](common/media/), [PCM output formats](common/audio/) and [MP4 input](common/video/).
 
-This repository is the `zephyr-suniv-examples` west project of the
-[suniv Zephyr workspace](https://github.com/Evlers/suniv-zephyr-meta). The
-workspace repository carries the west manifest, the environment setup and the
-complete build and flashing workflow. Build the examples from the workspace
-root; build directories live under `build/<name>` at the workspace root, not
-inside this repository.
-
-## Layout
-
-```text
-zephyr-suniv-examples/
-├── common/                     # shared display write-back guard, FAT/USB media and video helpers
-├── patches/                    # Zephyr patch series used by the examples
-├── drivers/                    # driver examples (see Examples below)
-└── applications/               # application examples (see Examples below)
-```
-
-## Patches
-
-The esp-hosted example requires the esp-hosted-mcu patch series applied to
-the Zephyr checkout. The USB HID example uses the `usbd_hid` patch to stop
-requeuing cancelled OUT transfers when the interface is disabled; the USB MSC
-example uses the `usbd_msc` patch for fixed-width INQUIRY fields. After
-`west update`, from the workspace root:
+ESP-Hosted, USB HID and USB MSC require [Zephyr patches](patches/README.md).
+Run these commands after `west update`. The script stages the patches in the Zephyr repository.
 
 ```sh
 python zephyr-suniv-examples/patches/apply.py zephyr
 python zephyr-suniv-examples/patches/apply.py zephyr status
 ```
 
-See [patches/README.md](patches/README.md) for the series and their upstream
-status.
+## Applications
 
-## Examples
+| Example | Features |
+|---|---|
+| [`applications/minimal`](applications/minimal/README.md) | UART console, system information and reset |
+| [`applications/littlefs`](applications/littlefs/README.md) | LittleFS on SPI NOR |
+| [`applications/audio`](applications/audio/README.md) | WAV and MP3 playback from TF or USB storage |
+| [`applications/video`](applications/video/README.md) | MP4 playback, AAC sync, pause and seek |
+| [`applications/lvgl`](applications/lvgl/README.md) | LVGL v9 demos, touch and display options |
+| [`applications/reel_diagnostics`](applications/reel_diagnostics/README.md) | Reel diagnostics via touch UI or shell |
+| [`applications/esp-hosted`](applications/esp-hosted/README.md) | Wi-Fi over SPI1 with ESP32-C3/C5/C6 |
 
-| Path | Contents |
-| --- | --- |
-| `drivers/spi_nor` | SPI NOR, `jedec,spi-nor`, SFDP, `flash`/`spi_id` shell |
-| `drivers/dma` | NDMA/DDMA M2M, block lists, auto-split, `dma_copy`/`dma_sg` |
-| `drivers/gpio` | PA-PF GPIO, output/input/pull, PE0 edge IRQ |
-| `drivers/mmc` | SD/MMC init, multi-block/stress reads, write/restore |
-| `drivers/i2c` | TWI0 IRQ + async callback, NS2009 reads, repeated START, NACK and recovery |
-| `drivers/counter` | timer1 read-only counter, timer2 alarm/periodic |
-| `drivers/lradc` | Single-channel 6-bit LRADC sampling and ADC shell |
-| `drivers/pwm` | suniv two-channel PWM, Evlers Reel PE6 backlight, safe off |
-| `drivers/watchdog` | Start, feed, disable and verify timeout reset with `wdt_test` |
-| `drivers/display` | DEBE/TCON0 RGB, P0397BR009 (ST7701S), VSYNC double buffer, colour bars |
-| `drivers/audio` | internal audio codec melody playback DMA and MIC->speaker bidirectional DMA loopback test |
-| `drivers/video` | VE JPEG/MJPEG and MP4/AVC driver tests with DEFE display on Evlers Reel / MangoPi R3 / Lichee Nano, optional FAT/SD/USB playback and USB MSC transfer |
-| `drivers/usb_cdc_acm` | USB device mode, MUSB UDC/PHY, CDC ACM echo, HS and FS |
-| `drivers/usb_msc` | USB device MSC over a dedicated 4 MiB RAM disk, raw block fill/CRC/verify |
-| `drivers/usb_hid` | USB device vendor-defined HID, 64-byte input/output/feature reports |
-| `drivers/usb_host_msc` | USB host mode, read-only MSC (BOT/SCSI), FAT16/FAT32 list and file CRC |
-| `applications/minimal` | UART console, tick, INTC, MMU/cache, shell, reboot |
-| `applications/littlefs` | LittleFS mount, read/write, persistence |
-| `applications/audio` | WAV (PCM/float) and MP3 playback over `/SD:` or `/USB:`, `fs` shell, USB MSC transfer to TF |
-| [`applications/video`](applications/video/README.md) | `video play` for MP4 AVC/AAC playback with Zephyr Video M2M and audio-master sync, pause, resume, seek, USB MSC transfer |
-| [`applications/lvgl`](applications/lvgl/README.md) | LVGL v9 official demos on Evlers Reel / MangoPi R3 / Lichee Nano with DIRECT scanout, double/triple buffering and GT911 touch |
-| [`applications/reel_diagnostics`](applications/reel_diagnostics/README.md) | Evlers Reel hardware diagnostics: 480x800 LVGL touch UI and `reel` shell commands (display/touch/audio/NOR/TF/PMIC/TWI/DMA/GPIO) |
-| `applications/esp-hosted` | ESP-Hosted-MCU Wi-Fi over SPI1 on Evlers Reel / MangoPi R3 / Lichee Nano (ESP32-C3/C6/C5), board wiring, band/5 GHz (C5) |
+## Drivers
+
+| Example | Features |
+|---|---|
+| [`drivers/audio`](drivers/audio/README.md) | Audio playback and microphone loopback |
+| [`drivers/display`](drivers/display/README.md) | Colour bars, overlays, scaling and write-back |
+| [`drivers/video`](drivers/video/README.md) | VE hardware decoding of JPEG, MJPEG and H.264 |
+| [`drivers/gpio`](drivers/gpio/README.md) | Pin configuration, levels and edge interrupts |
+| [`drivers/i2c`](drivers/i2c/README.md) | TWI0 transfers, asynchronous I/O and bus recovery |
+| [`drivers/lradc`](drivers/lradc/README.md) | 6-bit ADC sampling |
+| [`drivers/pwm`](drivers/pwm/README.md) | Reel backlight control |
+| [`drivers/counter`](drivers/counter/README.md) | Timer reads, periodic timers and one-shot alarms |
+| [`drivers/dma`](drivers/dma/README.md) | Memory copies and scatter-gather transfers |
+| [`drivers/watchdog`](drivers/watchdog/README.md) | Watchdog feeding, disable and timeout reset |
+| [`drivers/mmc`](drivers/mmc/README.md) | SD/MMC reads, writes and stress tests |
+| [`drivers/spi_nor`](drivers/spi_nor/README.md) | SPI NOR identification, reads and SPI DMA |
+| [`drivers/usb_cdc_acm`](drivers/usb_cdc_acm/README.md) | USB virtual serial port loopback |
+| [`drivers/usb_hid`](drivers/usb_hid/README.md) | Custom 64-byte HID reports |
+| [`drivers/usb_msc`](drivers/usb_msc/README.md) | Expose a 4 MiB RAM disk over USB |
+| [`drivers/usb_host_msc`](drivers/usb_host_msc/README.md) | Read-only USB drive access and file CRC |

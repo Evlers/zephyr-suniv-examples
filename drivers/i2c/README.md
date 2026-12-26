@@ -30,10 +30,8 @@ i2c_stats
 stats list
 ```
 
-## 说明
+## 接线与限制
 
-- TWI0：PD0=SDA、PD12=SCL，复用功能 3；100 kHz 默认，可切到 400 kHz。
-- NS2009 地址 `0x48`；它没有 ID/寄存器文件，命令只选择 ADC 输入。
-- `i2c_stall` / `i2c_async_stall` 会主动拉低 SCL 制造超时，用于验证恢复路径。
-- 长写未测试：NS2009 写命令后的额外字节行为不明确，示例按只读原则只做
-  长读。
+- TWI0 使用 PD0（SDA）、PD12（SCL），默认 100 kHz，可切换至 400 kHz。
+- NS2009 的写命令选择 ADC 输入，不支持普通寄存器寻址。本例仅演示长读。
+- `i2c_stall` 和 `i2c_async_stall` 会主动拉低 SCL，确认总线空闲后再执行。

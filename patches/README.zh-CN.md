@@ -1,14 +1,20 @@
 # Zephyr 补丁系列
 
-本目录的补丁用于修改示例所构建的 Zephyr 检出。`west update` 后在工作区根目录执行：
+简体中文 | [English](README.md)
+
+补丁适用于 Zephyr v4.5.0。`west update` 后在工作区根目录执行以下命令。
+脚本会在 Zephyr 仓库暂存所应用的修改。
 
 ```sh
 python zephyr-suniv-examples/patches/apply.py zephyr
 python zephyr-suniv-examples/patches/apply.py zephyr status
 ```
 
-| 系列 | 目标 | 使用方 | 上游状态 |
-| --- | --- | --- | --- |
-| [esp_hosted_mcu](esp_hosted_mcu/README.zh-CN.md) | Zephyr v4.5.0 | `applications/esp-hosted`；`applications/reel_diagnostics`（计划中） | `0001` 仅本地；`0002`-`0004` 待上游 |
-| [usbd_hid](usbd_hid/README.zh-CN.md) | Zephyr v4.5.0 | `drivers/usb_hid` | 本地修复，取消 OUT 传输后停止重新入队 |
-| [usbd_msc](usbd_msc/README.zh-CN.md) | Zephyr v4.5.0 | `drivers/usb_msc`, `applications/video` | 本地修复 INQUIRY 定长字段与端点关闭时的传输取消 |
+| 补丁 | 使用场景 |
+|---|---|
+| [esp_hosted_mcu](esp_hosted_mcu/README.zh-CN.md) | ESP-Hosted 的 Wi-Fi 配置、SPI 接收队列和双频扫描 |
+| [usbd_hid](usbd_hid/README.zh-CN.md) | USB HID 设备停止接收时取消传输 |
+| [usbd_msc](usbd_msc/README.zh-CN.md) | USB MSC 设备模式，包括 RAM 盘和媒体共享 |
+
+只处理一个系列时，追加 `--series <名称>`。例如，回退 HID 补丁可执行
+`python zephyr-suniv-examples/patches/apply.py zephyr revert --series usbd_hid`。

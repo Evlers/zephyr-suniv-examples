@@ -2,6 +2,8 @@
 
 suniv SDC0 SD/MMC 卡示例：初始化、基本读写和大块压力测试。
 
+**上电后会自动写入 TF 卡的最后一个扇区。** 仅使用已备份的测试卡。启动自检和两条测试命令都会尝试恢复原数据，期间不要断电或拔卡。
+
 ## 构建
 
 ```sh
@@ -19,8 +21,8 @@ west build -b evlers_reel/f1c100s \
 ## 命令
 
 ```text
-mmc_test
-mmc_stress
+mmc_test      # 备份、写入、校验并恢复最后一个扇区
+mmc_stress    # 读 32 MiB，再备份、写入并恢复卡末尾 2 MiB
 ```
 
 ## 说明
@@ -29,6 +31,3 @@ mmc_stress
   DAT0–DAT3，4-bit 总线。
 - MangoPi R3 卡座没有独立卡检测，驱动按“有卡”尝试初始化；Evlers Reel 使用
   PE4 低有效卡检测和上拉。
-- `mmc_test` 会备份、写入、校验并恢复最后一个扇区。
-- `mmc_stress` 会读 32 MiB，并备份/写入/恢复卡末尾 2 MiB；请使用可擦写的
-  测试卡，写入过程中不要拔卡。

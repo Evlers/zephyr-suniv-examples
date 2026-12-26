@@ -1,11 +1,31 @@
 # reel_diagnostics
 
-Evlers Reel（F1C100S）硬件诊断应用，提供 480×800 LVGL 触控界面和 `reel` 串口命令。
-界面与命令共用 `include/reel_backend.h`，自检、试音和存储访问在独立线程执行。
+通过 Reel 的 480×800 LVGL 触控界面或 `reel` 串口命令检查显示、GT911、音频、存储、PMIC 和总线。
+`reel selftest` 会跳过未就绪的设备。ESP32-C3、CVBS 和 CSI 暂不支持。
+
+## 代码结构
+
+[main.c](src/main.c) 初始化诊断后端和 USB。触控界面与串口命令共用
+[reel_backend.h](include/reel_backend.h) 声明的外设接口。
+
+```text
+reel_diagnostics/
+├── ui/                     # LVGL 页面、控件和页面导航
+├── include/reel_backend.h  # 诊断接口和数据类型
+└── src/
+    ├── reel_cli.c          # reel 串口命令
+    ├── reel_ui_zephyr.c    # 在 Zephyr 上运行界面
+    ├── reel_ui_actions.c   # 处理界面发出的测试命令
+    ├── reel_ui_snapshot.c  # 采集页面显示的设备状态
+    └── reel_backend.c      # 设备初始化和自检调度
+```
+
+排查具体外设时，从对应实现读起，例如 [音频](src/reel_audio.c)、
+[电源](src/reel_pmic.c) 和 [USB 存储](src/reel_usb_storage.c)。
 
 ## 构建
 
-基础镜像（显示/背光、触摸、音频、NOR、TF、PMIC、TWI0、DMA、GPIO）：
+默认镜像启用 USB MSC，初始介质为 SPI NOR。运行时可切换到 TF 卡。
 
 ```sh
 west build -p always -b evlers_reel/f1c100s \
@@ -13,18 +33,10 @@ west build -p always -b evlers_reel/f1c100s \
     zephyr-suniv-examples/applications/reel_diagnostics
 ```
 
-默认镜像使用 USB Device Mass Storage，启动时选择 SPI NOR 的 storage 分区。
-可以在设备页切换到 TF 卡。USB Host 使用独立配置。
+如需启动时选择 TF 卡或改用 USB Host，选择以下一种配置。
 
 ```sh
-# device, SPI NOR storage partition (default)
-west build -p always -b evlers_reel/f1c100s \
-    -d build/reel_diagnostics_usbdev \
-    zephyr-suniv-examples/applications/reel_diagnostics -- \
-    -DEXTRA_CONF_FILE=usb_device.conf \
-    -DEXTRA_DTC_OVERLAY_FILE=boards/usb_device.overlay
-
-# device, select TF on boot
+# USB 设备，默认选择 TF 卡
 west build -p always -b evlers_reel/f1c100s \
     -d build/reel_diagnostics_usbdev_tf \
     zephyr-suniv-examples/applications/reel_diagnostics -- \
@@ -32,7 +44,7 @@ west build -p always -b evlers_reel/f1c100s \
     -DEXTRA_DTC_OVERLAY_FILE=boards/usb_device.overlay \
     -DCONFIG_REEL_USB_STORAGE_MEDIA_TF=y
 
-# host
+# USB Host，枚举 U 盘并读取首块
 west build -p always -b evlers_reel/f1c100s \
     -d build/reel_diagnostics_usbhost \
     zephyr-suniv-examples/applications/reel_diagnostics -- \
@@ -40,39 +52,25 @@ west build -p always -b evlers_reel/f1c100s \
     -DEXTRA_DTC_OVERLAY_FILE=boards/usb_host.overlay
 ```
 
-## USB Mass Storage
+需要纯串口操作时，构建时加 `-DCONFIG_REEL_DIAGNOSTICS_UI=n`（放在 `--` 后）。
+界面启用时，`reel display fill`、`bars` 和 `blank` 返回 `-EBUSY`。
 
-USB Device 只向电脑导出一个介质。SPI NOR 使用 FAT 数据分区
-（0x900000，7 MiB），TF 卡使用 SDMMC。以下配置仅指定启动时的默认介质。
+## 共享存储
 
-- REEL_USB_STORAGE_MEDIA_NOR（默认）：SPI NOR。
-- REEL_USB_STORAGE_MEDIA_TF：TF 卡。
+USB 设备模式每次只共享一个卷。SPI NOR 使用从 `0x900000` 开始的 7 MiB 数据分区
+（`/NAND:`），TF 卡对应 `/SD:`。电脑和本地不能同时访问该卷。
 
-在 LVGL 的「USB → 设备」点选「SPI NOR」或「TF 卡」。板端关闭正在使用的
-本地文件后再切换。切换会卸载当前卷并尝试挂载所选介质的 FAT 卷。
-电脑正在访问时，先在电脑上安全弹出，再点「停止共享」。
-切换介质后可点「开启共享」，使电脑重新枚举并访问所选介质。
-「检查介质」核对介质及容量。串口可用 `reel usb info` 查询状态。
-FAT 支持长文件名。SPI NOR 写入按 64 KiB 擦除块提交。
-本地 FAT 挂载与电脑访问互斥。停止共享后，板端同步缓存并重新挂载所选卷。
-文件的板端挂载路径为 SPI NOR 的 /NAND: 或 TF 卡的 /SD:。
+1. 关闭本地文件，在「USB → 设备」中选择「SPI NOR」或「TF 卡」。
+2. 点「检查介质」确认容量，再点「开启共享」。串口可用 `reel usb info` 查看状态。
+3. 文件操作完成后，先在电脑上安全弹出，再点「停止共享」。更换介质前也要停止共享。
 
-**不会自动格式化。** 挂载固定使用 `FS_MOUNT_FLAG_NO_FORMAT`；没有 FAT 卷时
-`reel usb mount` 返回 `-ENODEV`，`reel usb info` 提示
-`no FAT volume`。格式化是破坏性操作，只有显式
-执行 `reel usb format confirm` 才会擦除并创建 FAT。没有主机连接时也可以先用
-`reel usb disconnect` 断开电脑，本地格式化后再 `reel usb connect` 重新枚举。
-
-原来的 `storage` 分区是 LittleFS/裸数据时，电脑会显示未格式化，本地挂载也会
-返回 `-ENODEV`。迁移前先用 `reel storage nor read` 或其他方式备份；确认可以
-丢弃后，在本地执行 `reel usb format confirm`，或在电脑上由用户手动格式化。
-禁止在挂载失败时自动格式化。
-
-`EXTRA_CONF_FILE` 和 `EXTRA_DTC_OVERLAY_FILE` 的相对路径以应用目录为基准。
-需要全屏写入、blank 或纯串口调试时，追加 `-- -DCONFIG_REEL_DIAGNOSTICS_UI=n`；
-开启 UI 时 `reel display fill|bars|blank` 返回 `-EBUSY`。
+**格式化会清除所选介质的数据。** 若提示 `no FAT volume`，先确认介质并备份旧文件。
+旧 LittleFS 分区无法直接挂载为 FAT。示例不会自动格式化，只有明确执行
+`reel usb format confirm` 才会创建 FAT 卷。
 
 ## 命令
+
+仅靠电池供电时，执行 `reel pmic batfet off` 会使板子断电。
 
 ```text
 reel status
@@ -87,32 +85,22 @@ reel usb info
 reel usb mount | unmount
 reel usb select <nor|tf>
 reel usb disconnect | connect
-reel usb format confirm
 reel usb power on|off
 reel video csi|cvbs
 reel esp32
 reel bus uart2|i2c scan|dma [bytes]|gpio
-reel pmic status|regs|fault|rails|otg|batfet [on|off]
+reel pmic status|regs|fault|rails|otg
+reel pmic charge <on|off>
+reel pmic batfet [on|off]
 reel pmic charger selftest
 reel pmic fg info|regs|selftest|poll [count] [interval-ms]
 ```
 
 - `reel pmic fault` 读取 REG09 并清除硬件锁存。
-- `CONFIG_CHARGER_BQ24259_READ_ONLY` 下所有写操作返回 `-EROFS`。
+- `CONFIG_CHARGER_BQ24259_READ_ONLY` 下 BQ24259 写操作返回 `-EROFS`。
 - `reel pmic policy <名称> <值>`、`reel pmic boost_limit [1000000|1500000]`、
   `reel pmic rail <DC1|DC2|DC3|LDO> <mV>` 分别设置充电策略、OTG 限流和
   EA3056 输出。
-
-## 能力
-
-- 显示/背光、GT911 触摸（0x5D）、48 kHz 音频试音与回环
-- SPI NOR、TF 卡只读检查
-- USB Device MSC 导出 SPI NOR FAT 数据分区或 TF 卡，Host 镜像支持 U 盘枚举和首块读取
-- BQ24259 充电/OTG/BATFET、MAX17055 电量计、EA3056 四路电源
-- TWI0 扫描、DMA 内存复制、GPIO bank 状态
-- ESP32-C3、CVBS、CSI 目前为 `unsupported`
-
-能力按 `device_is_ready()` 实时判断；未就绪项在自检中 `SKIP`，不会报 `PASS`。
 
 ## 配置
 
