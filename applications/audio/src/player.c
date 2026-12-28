@@ -105,7 +105,7 @@ static int play_file(const char *path, bool loop)
 	current.sample_rate = source.sample_rate;
 	current.channels = source.channels;
 	current.duration_ms = source.duration_ms;
-	current.compressed = source.compressed;
+	current.format = audio_format_name(source.format);
 	current.input = source.converter.src;
 	current.direct = source.direct;
 	k_mutex_unlock(&player_lock);
@@ -113,7 +113,7 @@ static int play_file(const char *path, bool loop)
 	       source.channels == 1U ? "mono" : "stereo",
 	       pcm_format_name(source.converter.src.format), source.converter.src.valid_bits,
 	       PLAYBACK_BITS, source.direct ? "direct" : "converted",
-	       source.compressed ? "MP3" : "WAV", loop ? " (loop)" : "");
+	       audio_format_name(source.format), loop ? " (loop)" : "");
 
 	ret = pcm_output_play(source.sample_rate, source.channels, fill_block, &source);
 	close_ret = audio_source_close(&source);
@@ -159,4 +159,4 @@ static void audio_worker(void *p1, void *p2, void *p3)
 	}
 }
 
-K_THREAD_DEFINE(audio_worker_tid, 6144, audio_worker, NULL, NULL, NULL, 5, 0, 0);
+K_THREAD_DEFINE(audio_worker_tid, 8192, audio_worker, NULL, NULL, NULL, 5, 0, 0);

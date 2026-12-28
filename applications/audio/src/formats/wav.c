@@ -4,56 +4,41 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <errno.h>
+#include <zephyr/sys/util.h>
+
 #include "wav.h"
 
-int wav_read_exact(struct fs_file_t *file, void *buf, size_t len)
+int wav_file_start(struct audio_input *in, struct wav_file *wav, uint32_t *duration_ms)
 {
-	uint8_t *p = buf;
-
-	while (len) {
-		ssize_t n = fs_read(file, p, len);
-
-		if (n <= 0) {
-			return n < 0 ? (int)n : -EIO;
-		}
-		p += n;
-		len -= n;
-	}
-	return 0;
-}
-
-/* Validate the 64-bit offset before narrowing it to off_t. */
-static int seek_to(struct fs_file_t *file, uint64_t offset)
-{
-	off_t pos = (off_t)offset;
-
-	if (pos < 0 || (uint64_t)pos != offset) {
-		return -EOVERFLOW;
-	}
-	return fs_seek(file, pos, FS_SEEK_SET);
-}
-
-static int read_at(void *ctx, uint64_t offset, void *dst, size_t bytes)
-{
-	struct fs_file_t *file = ctx;
-	int rc = seek_to(file, offset);
-
-	return rc ? rc : wav_read_exact(file, dst, bytes);
-}
-
-int wav_file_start(struct fs_file_t *file, struct wav_info *info)
-{
-	int rc = fs_seek(file, 0, FS_SEEK_END);
+	int rc = wav_parse(&wav->info, audio_read_at, in, in->size);
 
 	if (rc) {
 		return rc;
 	}
-	off_t size = fs_tell(file);
+	wav->remaining = wav->info.data_size;
+	uint64_t frames = wav->remaining / wav->info.block_align;
+	uint32_t rate = wav->info.pcm.sample_rate;
+	uint64_t seconds = frames / rate;
 
-	if (size < 0) {
-		return (int)size;
+	if (seconds > UINT32_MAX / 1000U) {
+		*duration_ms = UINT32_MAX;
+	} else {
+		uint64_t ms = seconds * 1000U + (frames % rate) * 1000U / rate;
+
+		*duration_ms = MIN(ms, UINT32_MAX);
 	}
-	rc = wav_parse(info, read_at, file, (uint64_t)size);
-	return rc ? rc : seek_to(file, info->data_offset);
+	return 0;
+}
+
+int wav_file_read(struct audio_input *in, struct wav_file *wav, uint8_t *dst, size_t *bytes)
+{
+	uint64_t offset = wav->info.data_offset + (wav->info.data_size - wav->remaining);
+
+	*bytes = MIN(*bytes, wav->remaining);
+	int rc = audio_read_at(in, offset, dst, *bytes);
+
+	if (!rc) {
+		wav->remaining -= *bytes;
+	}
+	return rc;
 }

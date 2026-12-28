@@ -1,4 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 
 rsource "../../common/audio/Kconfig"
+config AUDIO_PLAYER_ADTS
+	bool "Play ADTS-framed AAC-LC streams"
+	default y
+	select AAC_DECODER
+
+config AUDIO_PLAYER_M4A
+	bool "Play AAC-LC tracks in M4A files"
+	default y
+	select AAC_DECODER
+	select MP4_DEMUX
+
+config AUDIO_PLAYER_AAC
+	def_bool AUDIO_PLAYER_ADTS || AUDIO_PLAYER_M4A
+
 source "Kconfig.zephyr"

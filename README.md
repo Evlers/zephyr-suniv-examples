@@ -22,7 +22,7 @@ python zephyr-suniv-examples/patches/apply.py zephyr status
 |---|---|
 | [`applications/minimal`](applications/minimal/README.md) | UART console, system information and reset |
 | [`applications/littlefs`](applications/littlefs/README.md) | LittleFS on SPI NOR |
-| [`applications/audio`](applications/audio/README.md) | WAV and MP3 playback from TF or USB storage |
+| [`applications/audio`](applications/audio/README.md) | WAV, MP3, AAC and M4A playback from TF or USB storage |
 | [`applications/video`](applications/video/README.md) | MP4 playback, AAC sync, pause and seek |
 | [`applications/lvgl`](applications/lvgl/README.md) | LVGL v9 demos, touch and display options |
 | [`applications/reel_diagnostics`](applications/reel_diagnostics/README.md) | Reel diagnostics via touch UI or shell |

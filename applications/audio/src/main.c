@@ -8,6 +8,7 @@
 
 #include <zephyr/sys/printk.h>
 
+#include "input.h"
 #include "media_volume.h"
 #include "pcm_output.h"
 
@@ -24,7 +25,7 @@ int main(void)
 		return -ENODEV;
 	}
 
-	printk("audio: WAV (PCM/float) and MP3 playback from /SD: or /USB:\n");
+	printk("audio: " AUDIO_FORMATS " playback from /SD: or /USB:\n");
 	printk("Commands: audio play <path> [loop] | stop | status; fs ls /SD: | /USB:\n");
 	return 0;
 }

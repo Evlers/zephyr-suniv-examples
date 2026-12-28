@@ -22,7 +22,7 @@ python zephyr-suniv-examples/patches/apply.py zephyr status
 |---|---|
 | [`applications/minimal`](applications/minimal/README.md) | 串口控制台、系统信息与复位 |
 | [`applications/littlefs`](applications/littlefs/README.md) | 在 SPI NOR 上读写 LittleFS |
-| [`applications/audio`](applications/audio/README.md) | 从 TF 卡或 U 盘播放 WAV 和 MP3 |
+| [`applications/audio`](applications/audio/README.md) | 从 TF 卡或 U 盘播放 WAV、MP3、AAC 和 M4A |
 | [`applications/video`](applications/video/README.md) | MP4 播放、AAC 音画同步、暂停与定位 |
 | [`applications/lvgl`](applications/lvgl/README.md) | LVGL v9 官方 demo、触摸与显示配置 |
 | [`applications/reel_diagnostics`](applications/reel_diagnostics/README.md) | Reel 触控诊断界面和串口命令 |

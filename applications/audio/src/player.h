@@ -20,7 +20,7 @@ struct audio_status {
 	uint32_t sample_rate;
 	uint32_t channels;
 	uint32_t duration_ms;
-	bool compressed;
+	const char *format;
 	bool direct;
 	struct pcm_stream_format input;
 	uint64_t bytes;

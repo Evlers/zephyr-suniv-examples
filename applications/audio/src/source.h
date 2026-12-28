@@ -10,16 +10,30 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "input.h"
+#if defined(CONFIG_MP3_DECODER)
 #include "formats/mp3.h"
+#endif
+#if defined(CONFIG_AUDIO_PLAYER_AAC)
+#include "formats/aac.h"
+#endif
 #include "formats/wav.h"
 #include "media_volume.h"
 
 /* Owned by the playback worker from open through close. */
 struct audio_source {
-	struct fs_file_t file;
+	struct audio_input input;
 	enum media_volume_id volume;
-	struct wav_info wav;
-	struct mp3_file mp3;
+	enum audio_format format;
+	union {
+		struct wav_file wav;
+#if defined(CONFIG_MP3_DECODER)
+		struct mp3_file mp3;
+#endif
+#if defined(CONFIG_AUDIO_PLAYER_AAC)
+		struct aac_file aac;
+#endif
+	};
 	struct pcm_converter converter;
 	uint8_t staging[4096] __aligned(8);
 	size_t input_frame;
@@ -28,15 +42,22 @@ struct audio_source {
 	uint32_t sample_rate;
 	uint32_t duration_ms;
 	uint8_t channels;
-	bool compressed;
-	uint64_t remaining;
 	uint32_t loops;
 	uint64_t bytes;
 	bool loop;
 };
 
 /**
- * @brief Pin a volume, prepare a WAV or MP3 stream.
+ * @brief Identify the container used for playback.
+ *
+ * @param format Detected file type.
+ *
+ * @return Static display label.
+ */
+const char *audio_format_name(enum audio_format format);
+
+/**
+ * @brief Pin a volume, detect the input format and prepare playback.
  *
  * @param[out] source Reader to initialize. Close it once on success.
  * @param path Absolute path on a managed volume.

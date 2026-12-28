@@ -1,4 +1,4 @@
-# audio — WAV 和 MP3 播放
+# audio — WAV、MP3、AAC 和 M4A 播放
 
 用 `audio play` 播放 TF 卡或 U 盘中的文件。仅需试音或麦克风回环时，使用
 [音频驱动示例](../../drivers/audio/README.md)。
@@ -10,10 +10,14 @@ src/
 ├── main.c             # 初始化存储，检查音频设备
 ├── shell.c            # 解析 audio 命令
 ├── player.c           # 处理播放和停止请求，汇总播放结果
+├── input.c            # 识别文件头，按偏移读取数据
 ├── source.c           # 打开文件，选择格式，按块读取和循环
 ├── formats/
 │   ├── wav.c          # 解析 WAV，读取采样数据
-│   └── mp3.c          # 分块解码 MP3，保留跨块的 PCM 数据
+│   ├── mp3.c          # 分块解码 MP3，保留跨块的 PCM 数据
+│   ├── adts.c         # 校验 ADTS 帧头并读取 AAC 数据
+│   ├── m4a.c          # 分页读取 MP4 音轨，按编辑列表裁剪
+│   └── aac.c          # 共用 AAC-LC 解码器，衔接 PCM 块
 └── pcm_output.c       # 管理 PCM 缓冲、DMA 回调和播放结束时的排空
 ```
 
@@ -79,6 +83,7 @@ audio stop
 audio play /SD:/MUSIC.MP3 loop
 ```
 
+M4A 用 `audio play /SD:/VOICE.M4A`，ADTS 流用 `audio play /SD:/STREAM.AAC loop`。
 U 盘用 `audio play /USB:/MUSIC.MP3`。播放异步启动，换歌前先停止并等待 `audio status` 显示 `idle`。
 播放中可调节音量（0–100，默认 50），用 `device list` 确认设备名。
 
@@ -90,8 +95,15 @@ codec set_prop codec@1c23c00 mute all 0
 
 ## 格式与排错
 
-- 以 `.mp3` 结尾的文件按 MPEG-1/2/2.5 Layer III 解码，支持 CBR 和 VBR。
-  其余文件按 WAV 解析。MP4 请用 [video](../video/README.md)。
+按文件头识别格式，改扩展名不会改变解码方式。WAV 始终启用，其余格式可分别关闭。
+
+- MP3（`CONFIG_MP3_DECODER`）支持 MPEG-1/2/2.5 Layer III 的 CBR 和 VBR。
+- AAC（`CONFIG_AUDIO_PLAYER_ADTS`）支持每帧一个原始数据块的 ADTS 流，跳过可选 CRC 字段，
+  不校验 CRC。允许开头的 ID3v2 标签。流中切换采样率、声道或出现截断帧会停止播放。
+- M4A（`CONFIG_AUDIO_PLAYER_M4A`）读取以 `ftyp` 开头的非分片、未加密 MP4 中第一条 AAC 音轨，
+  单个压缩样本最多 8 KiB。支持简单单段编辑列表和前置静音。音画同步播放请用 [video](../video/README.md)。
+- 两种 AAC 输入均限 AAC-LC、每帧 1024 个采样点，不支持 HE-AAC 和 ALAC。
+  循环时按有效 PCM 拼接。ADTS 缺少裁剪信息，编码时引入的首尾填充会保留。
 - WAV 支持 PCM 8/16/24/32 位、IEEE Float32/64 和 WAVE_FORMAT_EXTENSIBLE。
   扩展格式的整数有效位须高位对齐。声道掩码可省略，指定时仅接受单声道中置或双声道前左、前右。
 - 仅支持单声道、双声道，不重采样。内部 codec 支持 8、11.025、12、16、22.05、
