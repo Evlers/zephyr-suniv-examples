@@ -17,7 +17,6 @@ applications/video/
     ├── audio/
     │   ├── audio.c        # 音频启停和状态统计
     │   ├── audio_stream.c # 读取 AAC，解码到 PCM 环形缓冲
-    │   ├── pcm_timeline.h # 按音轨时间裁剪样本或补静音
     │   └── audio_output.c # 通过 DMA 输出 PCM，维护音频时钟
     └── video/
         ├── decoder.c      # 读取 AVC 样本并提交给 M2M 解码器
@@ -27,7 +26,8 @@ applications/video/
 ```
 
 看音画同步可从 [player.c](src/player.c) 对照 [音频时钟](src/audio/audio_output.c)
-和[画面提交](src/video/presenter.c)。MP4 读取和时间换算见 [common/video](../../common/video)，
+和[画面提交](src/video/presenter.c)。音轨裁剪和补静音见 [pcm_timeline.h](../../common/audio/pcm_timeline.h)。
+MP4 读取和时间换算见 [common/video](../../common/video)，
 卷挂载和 USB 切换见 [common/media](../../common/media)。
 
 ## 构建与存储

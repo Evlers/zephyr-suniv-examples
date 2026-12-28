@@ -5,8 +5,8 @@
  *
  * PCM placement on the movie timeline, in samples per channel.
  */
-#ifndef VIDEO_PLAYER_PCM_TIMELINE_H_
-#define VIDEO_PLAYER_PCM_TIMELINE_H_
+#ifndef PLAYBACK_PCM_TIMELINE_H_
+#define PLAYBACK_PCM_TIMELINE_H_
 
 #include "media_time.h"
 
@@ -64,4 +64,4 @@ static inline struct pcm_slice pcm_slice_at(int64_t pos, uint32_t decoded, uint3
 	return slice;
 }
 
-#endif /* VIDEO_PLAYER_PCM_TIMELINE_H_ */
+#endif /* PLAYBACK_PCM_TIMELINE_H_ */
