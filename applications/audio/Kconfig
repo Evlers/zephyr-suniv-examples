@@ -15,4 +15,22 @@ config AUDIO_PLAYER_M4A
 config AUDIO_PLAYER_AAC
 	def_bool AUDIO_PLAYER_ADTS || AUDIO_PLAYER_M4A
 
+config AUDIO_PLAYER_FLAC_MD5
+	bool "Check FLAC audio MD5 at end of stream"
+	depends on FLAC_DECODER
+	default y
+	help
+	  Verify a nonzero STREAMINFO digest after a complete pass.
+	  Frame CRC checks remain enabled independently.
+
+config AUDIO_PLAYER_PCM_BLOCKS
+	int "Number of 4 KiB PCM blocks"
+	range 2 128
+	default 32 if FLAC_DECODER && !PLAYER_PCM_S16
+	default 16 if FLAC_DECODER
+	default 8
+	help
+	  Prefill the ring before starting output. Larger rings tolerate
+	  longer read or decode delays at the cost of RAM and start latency.
+
 source "Kconfig.zephyr"

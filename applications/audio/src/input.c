@@ -63,7 +63,7 @@ int audio_probe(struct audio_input *in, enum audio_format *format)
 	in->start = 0;
 	*format = AUDIO_UNKNOWN;
 
-	/* Both MP3 and ADTS may start with ID3v2. Skip tag payloads without
+	/* MP3, ADTS and FLAC may start with ID3v2. Skip tag payloads without
 	 * allocating or scanning them. An ID3v2.4 footer adds ten bytes.
 	 */
 	for (;;) {
@@ -92,7 +92,9 @@ int audio_probe(struct audio_input *in, enum audio_format *format)
 			in->start += tag;
 			continue;
 		}
-		if (h[0] == 0xff && (h[1] & 0xf6) == 0xf0) {
+		if (len >= 4 && !memcmp(h, "fLaC", 4)) {
+			*format = AUDIO_FLAC;
+		} else if (h[0] == 0xff && (h[1] & 0xf6) == 0xf0) {
 			*format = AUDIO_ADTS;
 		} else if (h[0] == 0xff && (h[1] & 0xe6) == 0xe2) {
 			*format = AUDIO_MP3;

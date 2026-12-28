@@ -1,4 +1,4 @@
-# audio — WAV、MP3、AAC 和 M4A 播放
+# audio — WAV、MP3、AAC、M4A 和 FLAC 播放
 
 用 `audio play` 播放 TF 卡或 U 盘中的文件。仅需试音或麦克风回环时，使用
 [音频驱动示例](../../drivers/audio/README.md)。
@@ -14,6 +14,7 @@ src/
 ├── source.c           # 打开文件，选择格式，按块读取和循环
 ├── formats/
 │   ├── wav.c          # 解析 WAV，读取采样数据
+│   ├── flac.c         # 分块读取无损 PCM，保留源位宽
 │   ├── mp3.c          # 分块解码 MP3，保留跨块的 PCM 数据
 │   ├── adts.c         # 校验 ADTS 帧头并读取 AAC 数据
 │   ├── m4a.c          # 分页读取 MP4 音轨，按编辑列表裁剪
@@ -97,6 +98,10 @@ codec set_prop codec@1c23c00 mute all 0
 
 按文件头识别格式，改扩展名不会改变解码方式。WAV 始终启用，其余格式可分别关闭。
 
+- FLAC（`CONFIG_FLAC_DECODER`）支持原生 FLAC，使用 `audio play /SD:/MUSIC.FLAC`。
+  保留源位宽到 PCM 转换阶段，内部 codec 仍输出 16 位。默认在完整播放后核对文件提供的
+  MD5，关闭 `CONFIG_AUDIO_PLAYER_FLAC_MD5` 仍会检查帧 CRC。高采样率播放出现欠载时，
+  可增大 `CONFIG_AUDIO_PLAYER_PCM_BLOCKS`，每块 4 KiB，启动前会先填充缓冲。
 - MP3（`CONFIG_MP3_DECODER`）支持 MPEG-1/2/2.5 Layer III 的 CBR 和 VBR。
 - AAC（`CONFIG_AUDIO_PLAYER_ADTS`）支持每帧一个原始数据块的 ADTS 流，跳过可选 CRC 字段，
   不校验 CRC。允许开头的 ID3v2 标签。流中切换采样率、声道或出现截断帧会停止播放。

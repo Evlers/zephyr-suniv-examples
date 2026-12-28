@@ -16,6 +16,11 @@
 
 int audio_source_close(struct audio_source *source)
 {
+#if defined(CONFIG_FLAC_DECODER)
+	if (source->format == AUDIO_FLAC) {
+		flac_file_close(&source->flac);
+	}
+#endif
 	int ret = fs_close(&source->input.file);
 
 	media_volume_release(source->volume);
@@ -28,6 +33,8 @@ const char *audio_format_name(enum audio_format format)
 	switch (format) {
 	case AUDIO_WAV:
 		return "WAV";
+	case AUDIO_FLAC:
+		return "FLAC";
 	case AUDIO_MP3:
 		return "MP3";
 	case AUDIO_ADTS:
@@ -65,6 +72,14 @@ static int prepare(struct audio_source *source)
 		}
 		in = source->wav.info.pcm;
 		break;
+#if defined(CONFIG_FLAC_DECODER)
+	case AUDIO_FLAC:
+		ret = flac_file_start(&source->flac, &source->input, &in, &source->duration_ms);
+		if (ret) {
+			return ret;
+		}
+		break;
+#endif
 #if defined(CONFIG_MP3_DECODER)
 	case AUDIO_MP3:
 		ret = start_mp3(source);
@@ -145,6 +160,11 @@ static int rewind_source(struct audio_source *source)
 	case AUDIO_WAV:
 		source->wav.remaining = source->wav.info.data_size;
 		break;
+#if defined(CONFIG_FLAC_DECODER)
+	case AUDIO_FLAC:
+		ret = flac_file_rewind(&source->flac, &source->input);
+		break;
+#endif
 #if defined(CONFIG_MP3_DECODER)
 	case AUDIO_MP3:
 		ret = start_mp3(source);
@@ -178,6 +198,10 @@ static bool at_end(const struct audio_source *source)
 	switch (source->format) {
 	case AUDIO_WAV:
 		return !source->wav.remaining;
+#if defined(CONFIG_FLAC_DECODER)
+	case AUDIO_FLAC:
+		return !source->flac.available;
+#endif
 #if defined(CONFIG_MP3_DECODER)
 	case AUDIO_MP3:
 		return !source->mp3.available;
@@ -208,6 +232,11 @@ static int read_frames(struct audio_source *source, uint8_t *dst, size_t capacit
 	case AUDIO_WAV:
 		ret = wav_file_read(&source->input, &source->wav, input, &bytes);
 		break;
+#if defined(CONFIG_FLAC_DECODER)
+	case AUDIO_FLAC:
+		ret = flac_file_read(&source->flac, input, &bytes);
+		break;
+#endif
 #if defined(CONFIG_MP3_DECODER)
 	case AUDIO_MP3:
 		ret = mp3_file_read(&source->mp3, &source->input.file, input, bytes, &bytes);

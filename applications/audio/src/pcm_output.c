@@ -19,7 +19,7 @@
 #include "playback_pcm.h"
 
 #define BLOCK_BYTES 4096U
-#define BLOCK_COUNT 8U
+#define BLOCK_COUNT CONFIG_AUDIO_PLAYER_PCM_BLOCKS
 #define DMA_SLOTS 2U
 
 static const struct device *const codec = DEVICE_DT_GET(DT_NODELABEL(codec));

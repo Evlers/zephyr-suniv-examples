@@ -11,6 +11,9 @@
 #include <stdint.h>
 
 #include "input.h"
+#if defined(CONFIG_FLAC_DECODER)
+#include "formats/flac.h"
+#endif
 #if defined(CONFIG_MP3_DECODER)
 #include "formats/mp3.h"
 #endif
@@ -27,6 +30,9 @@ struct audio_source {
 	enum audio_format format;
 	union {
 		struct wav_file wav;
+#if defined(CONFIG_FLAC_DECODER)
+		struct flac_file flac;
+#endif
 #if defined(CONFIG_MP3_DECODER)
 		struct mp3_file mp3;
 #endif
