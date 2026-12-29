@@ -21,6 +21,11 @@ int audio_source_close(struct audio_source *source)
 		flac_file_close(&source->flac);
 	}
 #endif
+#if defined(CONFIG_AUDIO_PLAYER_OGG)
+	if (source->format == AUDIO_VORBIS || source->format == AUDIO_OPUS) {
+		ogg_file_close(&source->ogg);
+	}
+#endif
 	int ret = fs_close(&source->input.file);
 
 	media_volume_release(source->volume);
@@ -35,6 +40,10 @@ const char *audio_format_name(enum audio_format format)
 		return "WAV";
 	case AUDIO_FLAC:
 		return "FLAC";
+	case AUDIO_VORBIS:
+		return "Ogg Vorbis";
+	case AUDIO_OPUS:
+		return "Ogg Opus";
 	case AUDIO_MP3:
 		return "MP3";
 	case AUDIO_ADTS:
@@ -72,6 +81,16 @@ static int prepare(struct audio_source *source)
 		}
 		in = source->wav.info.pcm;
 		break;
+#if defined(CONFIG_AUDIO_PLAYER_OGG)
+	case AUDIO_VORBIS:
+	case AUDIO_OPUS:
+		ret = ogg_file_start(&source->ogg, &source->input, source->format,
+				     &in, &source->duration_ms);
+		if (ret) {
+			return ret;
+		}
+		break;
+#endif
 #if defined(CONFIG_FLAC_DECODER)
 	case AUDIO_FLAC:
 		ret = flac_file_start(&source->flac, &source->input, &in, &source->duration_ms);
@@ -160,6 +179,12 @@ static int rewind_source(struct audio_source *source)
 	case AUDIO_WAV:
 		source->wav.remaining = source->wav.info.data_size;
 		break;
+#if defined(CONFIG_AUDIO_PLAYER_OGG)
+	case AUDIO_VORBIS:
+	case AUDIO_OPUS:
+		ret = ogg_file_rewind(&source->ogg);
+		break;
+#endif
 #if defined(CONFIG_FLAC_DECODER)
 	case AUDIO_FLAC:
 		ret = flac_file_rewind(&source->flac, &source->input);
@@ -198,6 +223,11 @@ static bool at_end(const struct audio_source *source)
 	switch (source->format) {
 	case AUDIO_WAV:
 		return !source->wav.remaining;
+#if defined(CONFIG_AUDIO_PLAYER_OGG)
+	case AUDIO_VORBIS:
+	case AUDIO_OPUS:
+		return !source->ogg.remaining;
+#endif
 #if defined(CONFIG_FLAC_DECODER)
 	case AUDIO_FLAC:
 		return !source->flac.available;
@@ -232,6 +262,12 @@ static int read_frames(struct audio_source *source, uint8_t *dst, size_t capacit
 	case AUDIO_WAV:
 		ret = wav_file_read(&source->input, &source->wav, input, &bytes);
 		break;
+#if defined(CONFIG_AUDIO_PLAYER_OGG)
+	case AUDIO_VORBIS:
+	case AUDIO_OPUS:
+		ret = ogg_file_read(&source->ogg, input, &bytes);
+		break;
+#endif
 #if defined(CONFIG_FLAC_DECODER)
 	case AUDIO_FLAC:
 		ret = flac_file_read(&source->flac, input, &bytes);

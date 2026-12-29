@@ -20,6 +20,9 @@
 #if defined(CONFIG_AUDIO_PLAYER_AAC)
 #include "formats/aac.h"
 #endif
+#if defined(CONFIG_AUDIO_PLAYER_OGG)
+#include "formats/ogg.h"
+#endif
 #include "formats/wav.h"
 #include "media_volume.h"
 
@@ -30,6 +33,9 @@ struct audio_source {
 	enum audio_format format;
 	union {
 		struct wav_file wav;
+#if defined(CONFIG_AUDIO_PLAYER_OGG)
+		struct ogg_file ogg;
+#endif
 #if defined(CONFIG_FLAC_DECODER)
 		struct flac_file flac;
 #endif

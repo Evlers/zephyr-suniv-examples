@@ -10,6 +10,9 @@
 #include <zephyr/sys/util.h>
 
 #include "input.h"
+#if defined(CONFIG_AUDIO_PLAYER_OGG)
+#include "formats/ogg.h"
+#endif
 #include "pcm_output.h"
 
 int audio_read_at(void *ctx, uint64_t offset, void *dst, size_t bytes)
@@ -94,6 +97,10 @@ int audio_probe(struct audio_input *in, enum audio_format *format)
 		}
 		if (len >= 4 && !memcmp(h, "fLaC", 4)) {
 			*format = AUDIO_FLAC;
+#if defined(CONFIG_AUDIO_PLAYER_OGG)
+		} else if (!in->start && len >= 4 && !memcmp(h, "OggS", 4)) {
+			return ogg_file_probe(in, format);
+#endif
 		} else if (h[0] == 0xff && (h[1] & 0xf6) == 0xf0) {
 			*format = AUDIO_ADTS;
 		} else if (h[0] == 0xff && (h[1] & 0xe6) == 0xe2) {

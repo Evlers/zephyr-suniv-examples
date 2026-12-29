@@ -159,4 +159,5 @@ static void audio_worker(void *p1, void *p2, void *p3)
 	}
 }
 
-K_THREAD_DEFINE(audio_worker_tid, 8192, audio_worker, NULL, NULL, NULL, 5, 0, 0);
+K_THREAD_DEFINE(audio_worker_tid, CONFIG_AUDIO_PLAYER_STACK_SIZE, audio_worker,
+		NULL, NULL, NULL, 5, 0, 0);

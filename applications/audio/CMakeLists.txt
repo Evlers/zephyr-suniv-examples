@@ -20,6 +20,7 @@ target_sources(app PRIVATE
 	src/formats/wav.c
 	src/input.c
 )
+target_sources_ifdef(CONFIG_AUDIO_PLAYER_OGG app PRIVATE src/formats/ogg.c)
 target_sources_ifdef(CONFIG_FLAC_DECODER app PRIVATE src/formats/flac.c)
 target_sources_ifdef(CONFIG_MP3_DECODER app PRIVATE src/formats/mp3.c)
 target_sources_ifdef(CONFIG_AUDIO_PLAYER_AAC app PRIVATE src/formats/aac.c)
