@@ -12,7 +12,7 @@
 #include <zephyr/drivers/display.h>
 #include <zephyr/drivers/display/suniv_display.h>
 #include <zephyr/logging/log.h>
-#include <zephyr/media/mp4.h>
+#include <zephyr/media/container/mp4.h>
 
 #include "video_common.h"
 #include "video_file.h"

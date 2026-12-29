@@ -10,11 +10,11 @@
 #include <string.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
-#include <zephyr/media/mp4.h>
+#include <zephyr/media/container/mp4.h>
+#include <zephyr/media/container/mp4_timeline.h>
 #include "audio.h"
 #include "decoder.h"
 #include "display.h"
-#include "media_time.h"
 #include "mp4_reader.h"
 #include "picture.h"
 #include "player.h"

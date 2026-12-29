@@ -36,21 +36,13 @@ src/
 ├── main.c             # 初始化存储，检查音频设备
 ├── shell.c            # 解析 audio 命令
 ├── player.c           # 处理播放和停止请求，汇总播放结果
-├── input.c            # 识别文件头，按偏移读取数据
-├── source.c           # 打开文件，选择格式，按块读取和循环
-├── formats/
-│   ├── wav.c          # 解析 WAV，读取采样数据
-│   ├── flac.c         # 分块读取无损 PCM，保留源位宽
-│   ├── ogg.c          # 识别 Vorbis 和 Opus，处理链式文件与循环
-│   ├── mp3.c          # 分块解码 MP3，保留跨块的 PCM 数据
-│   ├── adts.c         # 校验 ADTS 帧头并读取 AAC 数据
-│   ├── m4a.c          # 分页读取 MP4 音轨，按编辑列表裁剪
-│   └── aac.c          # 共用 AAC-LC 解码器，衔接 PCM 块
+├── source.c           # 适配文件读取、转换 PCM、循环并填充输出块
 └── pcm_output.c       # 管理 PCM 缓冲、DMA 回调和播放结束时的排空
 ```
 
 从 [player.c](src/player.c) 跟读一次播放请求。[pcm_output.c](src/pcm_output.c)
-通过回调向 [source.c](src/source.c) 取数，新增格式时可复用输出逻辑。
+通过回调向 [source.c](src/source.c) 取数。格式探测和解码由
+`zephyr-components` 的 `audio_reader` 负责。
 卷挂载和 USB 切换见 [common/media](../../common/media)。
 
 ## 构建与接线
@@ -123,21 +115,21 @@ codec set_prop codec@1c23c00 mute all 0
 
 ## 格式与排错
 
-WAV 始终启用，其余格式可在 Kconfig 中分别关闭。
+示例默认启用 WAV，其余格式可通过 `CONFIG_AUDIO_READER_*` 分别关闭。
 
-- Ogg 按首包识别 Vorbis（`CONFIG_AUDIO_PLAYER_VORBIS`）和 Opus（`CONFIG_AUDIO_PLAYER_OPUS`）。
+- Ogg 按首包识别 Vorbis（`CONFIG_AUDIO_READER_VORBIS`）和 Opus（`CONFIG_AUDIO_READER_OPUS`）。
   用 `audio play /SD:/VOICE.OPUS` 或 `audio play /USB:/MUSIC.OGG loop` 播放。
   链式文件各段的输出采样率和声道数须一致。
   启用 Opus 时播放线程默认预留 64 KiB 栈，长包解码需要更多栈空间，调小
   `CONFIG_AUDIO_PLAYER_STACK_SIZE` 前请用最长包实测。
-- FLAC（`CONFIG_FLAC_DECODER`）使用 `audio play /SD:/MUSIC.FLAC`。
+- FLAC（`CONFIG_AUDIO_READER_FLAC`）使用 `audio play /SD:/MUSIC.FLAC`。
   保留源位宽到 PCM 转换阶段，内部 codec 仍输出 16 位。默认在完整播放后核对文件提供的
-  MD5，关闭 `CONFIG_AUDIO_PLAYER_FLAC_MD5` 仍会检查帧 CRC。高采样率播放出现欠载时，
+  MD5，关闭 `CONFIG_AUDIO_READER_FLAC_MD5` 仍会检查帧 CRC。高采样率播放出现欠载时，
   可增大 `CONFIG_AUDIO_PLAYER_PCM_BLOCKS`，每块 4 KiB，启动前会先填充缓冲。
-- MP3（`CONFIG_MP3_DECODER`）支持跳过开头的 ID3v2 标签。
-- AAC（`CONFIG_AUDIO_PLAYER_ADTS`）跳过 ID3v2 标签和 ADTS 可选的 CRC 字段，不校验 CRC。
+- MP3（`CONFIG_AUDIO_READER_MP3`）支持跳过开头的 ID3v2 标签。
+- AAC（`CONFIG_AUDIO_READER_ADTS`）跳过 ID3v2 标签和 ADTS 可选的 CRC 字段，不校验 CRC。
   流中切换采样率、声道或出现截断帧会停止播放。
-- M4A（`CONFIG_AUDIO_PLAYER_M4A`）要求 MP4 以 `ftyp` 开头，未分片且未加密。
+- M4A（`CONFIG_AUDIO_READER_M4A`）要求 MP4 以 `ftyp` 开头，未分片且未加密。
   单个压缩样本最多 8 KiB，支持简单单段编辑列表和前置静音。
 - 两种 AAC 输入均要求每帧 1024 个采样点。
   循环时按有效 PCM 拼接。ADTS 缺少裁剪信息，编码时引入的首尾填充会保留。

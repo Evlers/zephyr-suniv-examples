@@ -10,15 +10,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include <zephyr/media/pcm.h>
+#include <zephyr/media/audio/pcm.h>
 #include "pcm_output.h"
 
 #define AUDIO_PATH_MAX 96U
 
 struct audio_status {
 	char path[AUDIO_PATH_MAX];
-	uint32_t sample_rate;
-	uint32_t channels;
 	uint32_t duration_ms;
 	const char *format;
 	bool direct;

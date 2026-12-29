@@ -11,16 +11,15 @@
 
 #include <zephyr/fs/fs.h>
 #include <zephyr/kernel.h>
-#include <zephyr/media/aac.h>
-#include <zephyr/media/mp4.h>
+#include <zephyr/media/audio/codecs/aac.h>
+#include <zephyr/media/container/mp4.h>
+#include <zephyr/media/container/mp4_timeline.h>
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/ring_buffer.h>
 #include <zephyr/sys/util.h>
 
 #include "audio_internal.h"
 #include "audio_stream.h"
-#include "pcm_timeline.h"
-#include "media_time.h"
 #include "video_file.h"
 
 #if VIDEO_AUDIO_DEVICE

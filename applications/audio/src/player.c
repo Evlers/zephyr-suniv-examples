@@ -92,7 +92,7 @@ static int fill_block(void *context, uint8_t *block, size_t size, bool *last)
 
 static int play_file(const char *path, bool loop)
 {
-	/* A single worker owns this state. Keep decoder storage off its stack. */
+	/* A single worker owns this state. Keep the conversion buffer off its stack. */
 	static struct audio_source source;
 	int close_ret;
 	int ret = audio_source_open(&source, path, loop);
@@ -101,21 +101,22 @@ static int play_file(const char *path, bool loop)
 		return ret == -ECANCELED ? 0 : ret;
 	}
 
+	const struct audio_reader_info *info = audio_reader_get_info(source.reader);
+	const struct pcm_stream_format *pcm = &info->pcm;
+	const char *format = audio_reader_format_name(info->format);
+
 	k_mutex_lock(&player_lock, K_FOREVER);
-	current.sample_rate = source.sample_rate;
-	current.channels = source.channels;
-	current.duration_ms = source.duration_ms;
-	current.format = audio_format_name(source.format);
-	current.input = source.converter.src;
+	current.duration_ms = info->duration_ms;
+	current.format = format;
+	current.input = *pcm;
 	current.direct = source.direct;
 	k_mutex_unlock(&player_lock);
-	printk("audio: %s: %u Hz %s %s/%u -> %u-bit %s, %s%s\n", path, source.sample_rate,
-	       source.channels == 1U ? "mono" : "stereo",
-	       pcm_format_name(source.converter.src.format), source.converter.src.valid_bits,
-	       PLAYBACK_BITS, source.direct ? "direct" : "converted",
-	       audio_format_name(source.format), loop ? " (loop)" : "");
+	printk("audio: %s: %u Hz %s %s/%u -> %u-bit %s, %s%s\n", path, pcm->sample_rate,
+	       pcm->channels == 1U ? "mono" : "stereo", pcm_format_name(pcm->format),
+	       pcm->valid_bits, PLAYBACK_BITS, source.direct ? "direct" : "converted",
+	       format, loop ? " (loop)" : "");
 
-	ret = pcm_output_play(source.sample_rate, source.channels, fill_block, &source);
+	ret = pcm_output_play(pcm->sample_rate, pcm->channels, fill_block, &source);
 	close_ret = audio_source_close(&source);
 	return ret != 0 ? ret : close_ret;
 }

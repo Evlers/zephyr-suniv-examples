@@ -1,0 +1,20 @@
+/*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#ifndef AUDIO_FORMATS_H_
+#define AUDIO_FORMATS_H_
+
+#include <zephyr/sys/util.h>
+
+#define AUDIO_FORMATS IF_ENABLED(CONFIG_AUDIO_READER_WAV, ("WAV ")) \
+	IF_ENABLED(CONFIG_AUDIO_READER_MP3, ("MP3 ")) \
+	IF_ENABLED(CONFIG_AUDIO_READER_ADTS, ("AAC ")) \
+	IF_ENABLED(CONFIG_AUDIO_READER_M4A, ("M4A ")) \
+	IF_ENABLED(CONFIG_AUDIO_READER_FLAC, ("FLAC ")) \
+	IF_ENABLED(CONFIG_AUDIO_READER_VORBIS, ("Ogg Vorbis ")) \
+	IF_ENABLED(CONFIG_AUDIO_READER_OPUS, ("Ogg Opus "))
+
+#endif /* AUDIO_FORMATS_H_ */

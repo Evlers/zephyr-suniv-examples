@@ -10,63 +10,27 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "input.h"
-#if defined(CONFIG_FLAC_DECODER)
-#include "formats/flac.h"
-#endif
-#if defined(CONFIG_MP3_DECODER)
-#include "formats/mp3.h"
-#endif
-#if defined(CONFIG_AUDIO_PLAYER_AAC)
-#include "formats/aac.h"
-#endif
-#if defined(CONFIG_AUDIO_PLAYER_OGG)
-#include "formats/ogg.h"
-#endif
-#include "formats/wav.h"
+#include <zephyr/fs/fs.h>
+#include <zephyr/media/audio/reader.h>
+#include <zephyr/sys/util.h>
+
 #include "media_volume.h"
 
 /* Owned by the playback worker from open through close. */
 struct audio_source {
-	struct audio_input input;
+	struct fs_file_t file;
+	uint64_t pos;
+	struct audio_reader *reader;
 	enum media_volume_id volume;
-	enum audio_format format;
-	union {
-		struct wav_file wav;
-#if defined(CONFIG_AUDIO_PLAYER_OGG)
-		struct ogg_file ogg;
-#endif
-#if defined(CONFIG_FLAC_DECODER)
-		struct flac_file flac;
-#endif
-#if defined(CONFIG_MP3_DECODER)
-		struct mp3_file mp3;
-#endif
-#if defined(CONFIG_AUDIO_PLAYER_AAC)
-		struct aac_file aac;
-#endif
-	};
 	struct pcm_converter converter;
 	uint8_t staging[4096] __aligned(8);
 	size_t input_frame;
 	size_t output_frame;
 	bool direct;
-	uint32_t sample_rate;
-	uint32_t duration_ms;
-	uint8_t channels;
 	uint32_t loops;
 	uint64_t bytes;
 	bool loop;
 };
-
-/**
- * @brief Identify the container used for playback.
- *
- * @param format Detected file type.
- *
- * @return Static display label.
- */
-const char *audio_format_name(enum audio_format format);
 
 /**
  * @brief Pin a volume, detect the input format and prepare playback.

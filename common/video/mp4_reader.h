@@ -11,7 +11,7 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/fs/fs.h>
-#include <zephyr/media/mp4.h>
+#include <zephyr/media/container/mp4.h>
 
 #define MP4_SAMPLE_BYTES (CONFIG_VIDEO_MP4_SAMPLE_KIB * 1024U)
 

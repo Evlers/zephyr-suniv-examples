@@ -13,7 +13,7 @@
 #include <stdint.h>
 
 #include <zephyr/devicetree.h>
-#include <zephyr/media/aac.h>
+#include <zephyr/media/audio/codecs/aac.h>
 #include "playback_pcm.h"
 #include <zephyr/sys/util.h>
 

@@ -10,7 +10,7 @@
 #include <zephyr/drivers/audio/suniv_codec.h>
 #include <zephyr/shell/shell.h>
 
-#include "input.h"
+#include "formats.h"
 #include "player.h"
 #include "playback_pcm.h"
 
@@ -69,9 +69,9 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 	audio_player_status(&status);
 	shell_print(sh, "state=%s last_result=%d", status.busy ? "busy" : "idle",
 		    status.last_result);
-	if (status.sample_rate) {
-		shell_print(sh, "file: %s (%u Hz %s %s)", status.path, status.sample_rate,
-			    status.channels == 1U ? "mono" : "stereo", status.format);
+	if (status.input.sample_rate) {
+		shell_print(sh, "file: %s (%u Hz %s %s)", status.path, status.input.sample_rate,
+			    status.input.channels == 1U ? "mono" : "stereo", status.format);
 		shell_print(sh, "pcm: %s/%u -> %u-bit %s", pcm_format_name(status.input.format),
 			    status.input.valid_bits, PLAYBACK_BITS, status.direct ? "direct" : "converted");
 		if (status.duration_ms) {
@@ -101,4 +101,4 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 	SHELL_SUBCMD_SET_END);
 
 SHELL_CMD_REGISTER(audio, &audio_cmds,
-		   AUDIO_FORMATS " audio player over /SD: or /USB:", NULL);
+		   AUDIO_FORMATS "audio player over /SD: or /USB:", NULL);

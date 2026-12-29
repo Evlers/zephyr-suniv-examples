@@ -26,8 +26,8 @@ applications/video/
 ```
 
 看音画同步可从 [player.c](src/player.c) 对照 [音频时钟](src/audio/audio_output.c)
-和[画面提交](src/video/presenter.c)。音轨裁剪和补静音见 [pcm_timeline.h](../../common/audio/pcm_timeline.h)。
-MP4 读取和时间换算见 [common/video](../../common/video)，
+和[画面提交](src/video/presenter.c)。时间换算、音轨裁剪和补静音见 `zephyr-components` 中的 `<zephyr/media/container/mp4_timeline.h>`。
+MP4 读取见 [common/video](../../common/video)，
 卷挂载和 USB 切换见 [common/media](../../common/media)。
 
 ## 构建与存储

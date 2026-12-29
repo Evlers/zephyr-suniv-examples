@@ -1,56 +1,25 @@
 # SPDX-License-Identifier: Apache-2.0
 
 rsource "../../common/audio/Kconfig"
-config AUDIO_PLAYER_ADTS
-	bool "Play ADTS-framed AAC-LC streams"
-	default y
-	select AAC_DECODER
 
-config AUDIO_PLAYER_M4A
-	bool "Play AAC-LC tracks in M4A files"
-	default y
-	select AAC_DECODER
-	select MP4_DEMUX
-
-config AUDIO_PLAYER_AAC
-	def_bool AUDIO_PLAYER_ADTS || AUDIO_PLAYER_M4A
-
-config AUDIO_PLAYER_VORBIS
-	bool "Play Ogg Vorbis files"
-	default y
-	select VORBIS_DECODER
-
-config AUDIO_PLAYER_OPUS
-	bool "Play Ogg Opus files"
-	default y
-	select OPUSFILE
-
-config AUDIO_PLAYER_OGG
-	def_bool AUDIO_PLAYER_VORBIS || AUDIO_PLAYER_OPUS
+config AUDIO_READER_AAC_PCM16
+	default y if PLAYER_PCM_S16 && AUDIO_READER_AAC
 
 config AUDIO_PLAYER_STACK_SIZE
 	int "Playback worker stack size in bytes"
 	range 8192 524288
-	default 65536 if AUDIO_PLAYER_OPUS
-	default 32768 if AUDIO_PLAYER_VORBIS
+	default 65536 if AUDIO_READER_OPUS
+	default 32768 if AUDIO_READER_VORBIS
 	default 8192
 	help
 	  Include the decoder call chain and scratch buffers. Long Opus
 	  packets can use considerably more stack than typical 20 ms packets.
 
-config AUDIO_PLAYER_FLAC_MD5
-	bool "Check FLAC audio MD5 at end of stream"
-	depends on FLAC_DECODER
-	default y
-	help
-	  Verify a nonzero STREAMINFO digest after a complete pass.
-	  Frame CRC checks remain enabled independently.
-
 config AUDIO_PLAYER_PCM_BLOCKS
 	int "Number of 4 KiB PCM blocks"
 	range 2 128
-	default 32 if (FLAC_DECODER || AUDIO_PLAYER_OGG) && !PLAYER_PCM_S16
-	default 16 if FLAC_DECODER || AUDIO_PLAYER_OGG
+	default 32 if (AUDIO_READER_FLAC || AUDIO_READER_OGG) && !PLAYER_PCM_S16
+	default 16 if AUDIO_READER_FLAC || AUDIO_READER_OGG
 	default 8
 	help
 	  Prefill the ring before starting output. Larger rings tolerate

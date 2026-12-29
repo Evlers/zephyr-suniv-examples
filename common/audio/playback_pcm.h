@@ -7,7 +7,7 @@
 #ifndef PLAYBACK_PCM_H_
 #define PLAYBACK_PCM_H_
 
-#include <zephyr/media/pcm.h>
+#include <zephyr/media/audio/pcm.h>
 
 #if defined(CONFIG_PLAYER_PCM_S24)
 #define PLAYBACK_BITS 24U
