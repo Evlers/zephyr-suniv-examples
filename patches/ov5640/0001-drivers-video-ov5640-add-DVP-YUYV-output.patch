@@ -1,0 +1,50 @@
+diff --git a/drivers/video/ov5640.c b/drivers/video/ov5640.c
+index 8bb4bc5eda6..5178f45176d 100644
+--- a/drivers/video/ov5640.c
++++ b/drivers/video/ov5640.c
+@@ -660,8 +660,11 @@ static const struct video_format_cap csi2_fmts[] = {
+ 
+ static const struct video_format_cap dvp_fmts[] = {
+ 	OV5640_VIDEO_FORMAT_CAP(160, 120, VIDEO_PIX_FMT_RGB565),
++	OV5640_VIDEO_FORMAT_CAP(160, 120, VIDEO_PIX_FMT_YUYV),
+ 	OV5640_VIDEO_FORMAT_CAP(320, 240, VIDEO_PIX_FMT_RGB565),
++	OV5640_VIDEO_FORMAT_CAP(320, 240, VIDEO_PIX_FMT_YUYV),
+ 	OV5640_VIDEO_FORMAT_CAP(480, 272, VIDEO_PIX_FMT_RGB565),
++	OV5640_VIDEO_FORMAT_CAP(480, 272, VIDEO_PIX_FMT_YUYV),
+ 	{0}};
+ 
+ static inline bool ov5640_is_dvp(const struct device *dev)
+@@ -831,14 +834,31 @@ static int ov5640_set_fmt(const struct device *dev, struct video_format *fmt)
+ 		break;
+ 	}
+ 
+-	/* Set pixel format */
++	/*
++	 * Set pixel format.
++	 *
++	 * 0x4300 FORMAT CONTROL 00: bits [7:4] select the output format group
++	 * (0x3 = YUV422, 0x6 = RGB565) and bits [3:0] the byte order inside
++	 * that group (0 = YUYV, 1 = YVYU, 2 = UYVY, 3 = VYUY).  0x30 therefore
++	 * puts Y first: Y0 U0 Y1 V0 on the 8-bit DVP bus.  That is exactly
++	 * VIDEO_PIX_FMT_YUYV and the order the suniv DE1.0 frontend expects
++	 * with FE_INPUT_PS_YUYV (interleaved YUV422, PS = 1; mainline
++	 * sun4i_frontend.c maps DRM_FORMAT_YUYV to that same PS value).
++	 *
++	 * Mainline Linux ov5640.c writes 0x30 for MEDIA_BUS_FMT_YUYV8_2X8 and
++	 * the Allwinner sunxi-vin BSP uses 0x30 for sensor_fmt_yuv422_yuyv.
++	 * The value previously written here, 0x3f, is mainline Linux' UYVY
++	 * value, so it handed the DEFE a U/Y-swapped sample order.
++	 *
++	 * 0x501f ISP FORMAT MUX CTRL: 0 = YUV422, 1 = RGB.
++	 */
+ 	struct video_reg16 fmt_params[] = {
+ 		{0x4300, 0x6f},
+ 		{0x501f, 0x01},
+ 	};
+ 
+ 	if (fmt->pixelformat == VIDEO_PIX_FMT_YUYV) {
+-		fmt_params[0].data = 0x3f;
++		fmt_params[0].data = 0x30;
+ 		fmt_params[1].data = 0x00;
+ 	}
+ 

@@ -4,3 +4,4 @@
 esp_hosted_mcu
 usbd_hid
 usbd_msc
+ov5640
