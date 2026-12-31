@@ -7,14 +7,4 @@ project(suniv_audio_app)
 
 add_subdirectory(../../common/media media)
 
-target_include_directories(app PRIVATE ../../common/audio)
-
-target_include_directories(app PRIVATE src)
-
-target_sources(app PRIVATE
-	src/main.c
-	src/shell.c
-	src/player.c
-	src/source.c
-	src/pcm_output.c
-)
+target_sources(app PRIVATE src/main.c)
