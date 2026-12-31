@@ -1,0 +1,88 @@
+/*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * MangoPi R3 camera capture: 480x272 RGB565 panel on the 16-bit LCD
+ * connector and the on-board OV5640 module (U8) on TWI0.
+ *
+ * The board devicetree describes the CSI/DVP pin groups and the PE11
+ * CLK_OUT sensor clock; this overlay enables the CSI receiver, adds the
+ * OV5640 node and connects the two through the video endpoint.
+ *
+ * The panel timing matches the display example: 9 MHz pixel clock,
+ * H = 480 + 2 + 41 + 2 = 525 clocks, V = 272 + 2 + 10 + 2 = 286 lines,
+ * ~59.94 Hz, Newhaven 480x272 polarity.
+ *
+ * OV5640 wiring (schematic): the module DVP pins Y2..Y9 (8-bit bus with
+ * data-shift 2) go to CSI D0..D7, PWDN is tied to GND and RESET to RSTN
+ * through R45, so neither reset-gpios nor powerdown-gpios is described.
+ * PCLK is routed to PE2 and XCLK to PE11 CLK_OUT; the CSI driver enables
+ * the 24 MHz sensor clock through the "xclk" clock on the CSI node.
+ *
+ * An alternative OV2640 module can be selected with
+ * -DEXTRA_DTC_OVERLAY_FILE=boards/mangopi_r3_ov2640.overlay.
+ */
+
+#include <zephyr/dt-bindings/video/video-interfaces.h>
+
+/ {
+	chosen {
+		zephyr,display = &display;
+		zephyr,camera = &csi;
+	};
+};
+
+&display {
+	status = "okay";
+	pinctrl-0 = <&lcd_rgb565_pins>;
+	pinctrl-names = "default";
+	width = <480>;
+	height = <272>;
+	pixel-clock = <9000000>;
+	hsync-pulse-width = <41>;
+	hsync-back-porch = <2>;
+	hsync-front-porch = <2>;
+	vsync-pulse-width = <10>;
+	vsync-back-porch = <2>;
+	vsync-front-porch = <2>;
+	hsync-active-low;
+	vsync-active-low;
+	de-active-high;
+	pixelclk-active-falling;
+};
+
+&i2c0 {
+	ov5640: ov5640@3c {
+		compatible = "ovti,ov5640";
+		reg = <0x3c>;
+		status = "okay";
+
+		port {
+			ov5640_ep_out: endpoint {
+				remote-endpoint-label = "csi_ep_in";
+				bus-type = <VIDEO_BUS_TYPE_PARALLEL>;
+				bus-width = <8>;
+				/* Y2..Y9 are wired to CSI D0..D7. */
+				data-shift = <2>;
+				hsync-active = <0>;
+				vsync-active = <0>;
+				pclk-sample = <1>;
+			};
+		};
+	};
+};
+
+&csi {
+	status = "okay";
+
+	port {
+		csi_ep_in: endpoint {
+			remote-endpoint-label = "ov5640_ep_out";
+			bus-width = <8>;
+			hsync-active = <0>;
+			vsync-active = <0>;
+			pclk-sample = <1>;
+		};
+	};
+};

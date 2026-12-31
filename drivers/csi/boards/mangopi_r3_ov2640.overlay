@@ -1,0 +1,38 @@
+/*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Optional OV2640 sensor selection for the MangoPi R3 camera sample.
+ *
+ * Apply this overlay on top of the default board overlay with
+ * -DEXTRA_DTC_OVERLAY_FILE=boards/mangopi_r3_ov2640.overlay.  The default
+ * 480x272 display and the CSI pin/clock setup stay active; the OV5640 node
+ * is disabled and the CSI endpoint is connected to the OV2640 at 0x30
+ * instead.
+ *
+ * DVP_RST is tied to RSTN and PWDN to GND on the board, so neither
+ * reset-gpios nor pwdn-gpios is described.
+ */
+
+&ov5640 {
+	status = "disabled";
+};
+
+&i2c0 {
+	ov2640: ov2640@30 {
+		compatible = "ovti,ov2640";
+		reg = <0x30>;
+		status = "okay";
+
+		port {
+			ov2640_ep_out: endpoint {
+				remote-endpoint-label = "csi_ep_in";
+			};
+		};
+	};
+};
+
+&csi_ep_in {
+	remote-endpoint-label = "ov2640_ep_out";
+};

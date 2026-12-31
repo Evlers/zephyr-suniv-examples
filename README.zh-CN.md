@@ -8,8 +8,9 @@ Allwinner suniv（F1C100s / F1C200s）的 Zephyr 应用与驱动示例。
 
 共用代码按功能分为[存储和 USB](common/media/)、[PCM 输出格式](common/audio/) 和 [MP4 读取](common/video/)。
 
-ESP-Hosted、USB HID 和 USB MSC 需要 [Zephyr 补丁](patches/README.zh-CN.md)。
-更新依赖后，在工作区根目录执行以下命令。脚本会在 Zephyr 仓库中暂存补丁改动。
+ESP-Hosted、USB HID、USB MSC 和 OV5640 的 DVP YUYV 输出使用
+[示例补丁](patches/README.zh-CN.md)。可按需选择单个系列，或在 `west update` 后
+执行以下命令应用全部示例补丁。脚本会在 Zephyr 仓库中暂存修改。
 
 ```sh
 python zephyr-suniv-examples/patches/apply.py zephyr
@@ -35,6 +36,7 @@ python zephyr-suniv-examples/patches/apply.py zephyr status
 | [`drivers/audio`](drivers/audio/README.md) | 内置试音与麦克风回环 |
 | [`drivers/display`](drivers/display/README.md) | 彩条、图层、缩放与写回 |
 | [`drivers/video`](drivers/video/README.md) | VE 硬件解码 JPEG、MJPEG 和 H.264 |
+| [`drivers/csi`](drivers/csi/README.md) | MangoPi R3 并行摄像头采集、直显和缩放预览 |
 | [`drivers/gpio`](drivers/gpio/README.md) | 引脚配置、电平和边沿中断 |
 | [`drivers/i2c`](drivers/i2c/README.md) | TWI0 读写、异步传输与总线恢复 |
 | [`drivers/lradc`](drivers/lradc/README.md) | 6 位 ADC 采样 |

@@ -8,8 +8,10 @@ Choose an example below and run its `west build` command from the workspace root
 
 Shared code covers [storage and USB](common/media/), [PCM output formats](common/audio/) and [MP4 input](common/video/).
 
-ESP-Hosted, USB HID and USB MSC require [Zephyr patches](patches/README.md).
-Run these commands after `west update`. The script stages the patches in the Zephyr repository.
+ESP-Hosted, USB HID, USB MSC and OV5640 DVP YUYV output use
+[example patches](patches/README.md). Select a single series or run the
+following commands after `west update` to apply all example patches.
+The script stages changes in the Zephyr checkout.
 
 ```sh
 python zephyr-suniv-examples/patches/apply.py zephyr
@@ -35,6 +37,7 @@ python zephyr-suniv-examples/patches/apply.py zephyr status
 | [`drivers/audio`](drivers/audio/README.md) | Audio playback and microphone loopback |
 | [`drivers/display`](drivers/display/README.md) | Colour bars, overlays, scaling and write-back |
 | [`drivers/video`](drivers/video/README.md) | VE hardware decoding of JPEG, MJPEG and H.264 |
+| [`drivers/csi`](drivers/csi/README.md) | MangoPi R3 DVP camera capture, direct display and scaled preview |
 | [`drivers/gpio`](drivers/gpio/README.md) | Pin configuration, levels and edge interrupts |
 | [`drivers/i2c`](drivers/i2c/README.md) | TWI0 transfers, asynchronous I/O and bus recovery |
 | [`drivers/lradc`](drivers/lradc/README.md) | 6-bit ADC sampling |
