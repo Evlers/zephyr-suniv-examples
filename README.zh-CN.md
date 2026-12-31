@@ -37,6 +37,7 @@ python zephyr-suniv-examples/patches/apply.py zephyr status
 | [`drivers/display`](drivers/display/README.md) | 彩条、图层、缩放与写回 |
 | [`drivers/video`](drivers/video/README.md) | VE 硬件解码 JPEG、MJPEG 和 H.264 |
 | [`drivers/csi`](drivers/csi/README.md) | MangoPi R3 并行摄像头采集、直显和缩放预览 |
+| [`drivers/cir`](drivers/cir/README.md) | 红外 NEC 遥控接收、扫描码与按键事件 |
 | [`drivers/gpio`](drivers/gpio/README.md) | 引脚配置、电平和边沿中断 |
 | [`drivers/i2c`](drivers/i2c/README.md) | TWI0 读写、异步传输与总线恢复 |
 | [`drivers/lradc`](drivers/lradc/README.md) | 6 位 ADC 采样 |

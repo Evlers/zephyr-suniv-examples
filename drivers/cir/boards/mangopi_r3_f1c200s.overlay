@@ -1,0 +1,33 @@
+/*
+ * Copyright (c) 2026 Evlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * MangoPi R3 CIR receiver on PE11 (IR_RX, raw PIO mux function 4).
+ * PE11 is also the OV5640 XCLK output (function 2) used by the CSI example;
+ * the CSI node stays disabled, so the CIR controller owns the pin.  The
+ * console remains on UART1 (PA2/PA3).
+ *
+ * Key mapping is remote specific.  Without a keymap the driver reports raw
+ * scancodes through INPUT_EV_MSC / INPUT_MSC_SCAN; add scancode/keycode
+ * pairs here after reading the scancodes printed by the shell.
+ */
+
+#include <zephyr/dt-bindings/pinctrl/allwinner-pinctrl.h>
+
+&pio {
+	cir_pins: cir-pins {
+		cir_rx {
+			pinmux = <ALLWINNER_PINMUX(ALLWINNER_PIO_PE, 11, 4)>;
+			bias-pull-up;
+		};
+	};
+};
+
+&cir {
+	status = "okay";
+	pinctrl-0 = <&cir_pins>;
+	pinctrl-names = "default";
+	allwinner,idle-timeout-us = <12000>;
+	allwinner,noise-threshold = <1>;
+};

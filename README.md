@@ -38,6 +38,7 @@ python zephyr-suniv-examples/patches/apply.py zephyr status
 | [`drivers/display`](drivers/display/README.md) | Colour bars, overlays, scaling and write-back |
 | [`drivers/video`](drivers/video/README.md) | VE hardware decoding of JPEG, MJPEG and H.264 |
 | [`drivers/csi`](drivers/csi/README.md) | MangoPi R3 DVP camera capture, direct display and scaled preview |
+| [`drivers/cir`](drivers/cir/README.md) | Infrared NEC receiver with scancodes and key events |
 | [`drivers/gpio`](drivers/gpio/README.md) | Pin configuration, levels and edge interrupts |
 | [`drivers/i2c`](drivers/i2c/README.md) | TWI0 transfers, asynchronous I/O and bus recovery |
 | [`drivers/lradc`](drivers/lradc/README.md) | 6-bit ADC sampling |
